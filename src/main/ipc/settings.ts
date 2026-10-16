@@ -36,6 +36,8 @@ export function registerSettingsIPC(): void {
       value: SettingsSchema[K]
     ): void => {
       setSetting(key, value)
+      // File ▸ Restore Last Session shows the stored document count.
+      if (key === 'readingSession') buildAppMenu()
     }
   )
 
@@ -53,17 +55,23 @@ export function registerSettingsIPC(): void {
     buildAppMenu()
   })
 
-  ipcMain.handle(SETTINGS_CHANNELS.RECENT_CONNECTION_ADD, (_, connection: RecentSshConnection): void => {
-    addRecentConnection(connection)
-  })
+  ipcMain.handle(
+    SETTINGS_CHANNELS.RECENT_CONNECTION_ADD,
+    (_, connection: RecentSshConnection): void => {
+      addRecentConnection(connection)
+    }
+  )
 
   ipcMain.handle(SETTINGS_CHANNELS.RECENT_CONNECTIONS_LIST, (): RecentSshConnection[] => {
     return listRecentConnections()
   })
 
-  ipcMain.handle(SETTINGS_CHANNELS.RECENT_CONNECTION_REMOVE, (_, host: string, username: string): void => {
-    removeRecentConnection(host, username)
-  })
+  ipcMain.handle(
+    SETTINGS_CHANNELS.RECENT_CONNECTION_REMOVE,
+    (_, host: string, username: string): void => {
+      removeRecentConnection(host, username)
+    }
+  )
 
   ipcMain.handle(SETTINGS_CHANNELS.RECENT_FILE_ADD, (_, file: RecentFile): void => {
     addRecentFile(file)

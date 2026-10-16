@@ -13,6 +13,7 @@ import type { FileRef } from '../types/file'
 import { fileSystemClient } from '../services/fileSystemClient'
 import { settingsClient } from '../services/settingsClient'
 import { APP_CHANNELS } from '../types/ipc'
+import { seedScrolls, snapshotScrolls } from '../utils/scrollMemory'
 import { SettingsModal } from '../components/modals/SettingsModal'
 
 function getDirName(filePath: string): string {
@@ -36,6 +37,8 @@ function App(): JSX.Element {
   const {
     document: currentDocument,
     documents,
+    activeDocumentId,
+    activateDocument,
     openDocument,
     openImageDocument
   } = useDocumentStore()
@@ -123,6 +126,87 @@ function App(): JSX.Element {
   }, [])
 
   const [showSettings, setShowSettings] = useState(false)
+  // Only persist once this window has actually had a document, so a fresh
+  // start never overwrites the session the user has not restored yet.
+  const sessionWritable = useRef(false)
+
+  const persistReadingSession = useCallback(async (): Promise<void> => {
+    const { documents: open, activeDocumentId: activeId } = useDocumentStore.getState()
+    await settingsClient.set('readingSession', {
+      documents: open.map((doc) => ({
+        id: doc.ref.id,
+        rootId: doc.ref.rootId,
+        type: doc.ref.type,
+        path: doc.ref.path,
+        name: doc.ref.name
+      })),
+      activeId,
+      scroll: snapshotScrolls()
+    })
+  }, [])
+
+  // Tab changes, window blur and teardown are the moments worth writing to
+  // disk; scroll events fire at display rate and stay in memory only.
+  useEffect(() => {
+    if (documents.length > 0) sessionWritable.current = true
+    if (!sessionWritable.current) return
+    const timer = setTimeout(() => {
+      void persistReadingSession()
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [documents, activeDocumentId, persistReadingSession])
+
+  useEffect(() => {
+    const flush = (): void => {
+      if (sessionWritable.current) void persistReadingSession()
+    }
+    // Closing the window with no unsaved edits never reaches the
+    // `prompt-close` handshake (main only sends it when something is
+    // modified), so `beforeunload` is what captures the last reading position.
+    window.addEventListener('blur', flush)
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('blur', flush)
+      window.removeEventListener('beforeunload', flush)
+    }
+  }, [persistReadingSession])
+
+  /** Reopen every document the app had open when it last closed (File ▸ Restore Last Session). */
+  const restoreReadingSession = useCallback(async (): Promise<void> => {
+    const session = await settingsClient.get('readingSession')
+    if (!session || session.documents.length === 0) return
+
+    seedScrolls(session.scroll)
+    const already = new Set(useDocumentStore.getState().documents.map((doc) => doc.ref.id))
+    const failed: string[] = []
+    let restored = 0
+
+    for (const doc of session.documents) {
+      if (already.has(doc.id)) continue
+      const ref: FileRef = { ...doc, isDirectory: false }
+      try {
+        if (isImageRef(ref)) {
+          const dataUrl = await fileSystemClient.readFileAsDataUrl(ref)
+          useDocumentStore.getState().openImageDocument(ref, dataUrl)
+        } else {
+          const content = await fileSystemClient.readFile(ref)
+          useDocumentStore.getState().openDocument(ref, content)
+        }
+        restored += 1
+      } catch (err) {
+        // A deleted file or a dropped SSH session shouldn't abort the rest.
+        console.error('Failed to restore document:', doc.path, err)
+        failed.push(doc.name)
+      }
+    }
+
+    if (session.activeId) activateDocument(session.activeId)
+    if (failed.length > 0) {
+      window.alert(
+        `Restored ${restored} of ${session.documents.length} documents. Unavailable: ${failed.join(', ')}`
+      )
+    }
+  }, [activateDocument])
   const [recentDirs, setRecentDirs] = useState<string[]>([])
   const [leftWidth, setLeftWidth] = useState(288)
   const [rightWidth, setRightWidth] = useState(224)
@@ -257,7 +341,7 @@ function App(): JSX.Element {
     [gitPanelHeight]
   )
 
-  // Load persisted theme, workspace, and window state on startup.
+  // Load persisted theme, workspace, window state and last reading session.
   useEffect(() => {
     let cancelled = false
 
@@ -405,6 +489,8 @@ function App(): JSX.Element {
         window.dispatchEvent(new CustomEvent('file:open', { detail: file }))
       } else if (action === 'open-recent-ssh' && payload && typeof payload === 'object') {
         window.dispatchEvent(new CustomEvent('ssh:menu-reconnect', { detail: payload }))
+      } else if (action === 'restore-session') {
+        void restoreReadingSession()
       } else if (action === 'refresh-file') {
         void refreshActiveDocument()
       } else if (action === 'toggle-left-panel') {
@@ -418,12 +504,17 @@ function App(): JSX.Element {
     handleOpenFolder,
     openDocument,
     openLocalFileByPath,
-    refreshActiveDocument
+    refreshActiveDocument,
+    restoreReadingSession
   ])
 
   // Close-before-save prompt.
   useEffect(() => {
-    const unsubscribe = window.electronAPI.onAppPromptClose(() => {
+    const unsubscribe = window.electronAPI.onAppPromptClose(async () => {
+      // Last chance to record the open tabs and reading positions: clicking the
+      // window's close button does not fire a blur event.
+      await persistReadingSession()
+
       const hasUnsaved = documents.some((doc) => doc.modified)
       if (!hasUnsaved) {
         void window.electronAPI.invoke<void>(APP_CHANNELS.CLOSE_ALLOWED)
@@ -439,7 +530,7 @@ function App(): JSX.Element {
     })
 
     return unsubscribe
-  }, [documents])
+  }, [documents, persistReadingSession])
 
   // External file change detection.
   useEffect(() => {

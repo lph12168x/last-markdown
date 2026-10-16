@@ -22,3 +22,19 @@ export function rememberScroll(key: string, top: number): void {
 export function recallScroll(key: string): number {
   return offsets.get(key) ?? 0
 }
+
+/** Snapshot for persistence (View ▸ restore last session). */
+export function snapshotScrolls(): Record<string, number> {
+  return Object.fromEntries(offsets)
+}
+
+/**
+ * Seed offsets saved by a previous run. Existing entries win: a document the
+ * user already scrolled in this session must not be dragged back to an older
+ * position by the restore.
+ */
+export function seedScrolls(saved: Record<string, number>): void {
+  for (const [key, top] of Object.entries(saved)) {
+    if (!offsets.has(key)) offsets.set(key, top)
+  }
+}

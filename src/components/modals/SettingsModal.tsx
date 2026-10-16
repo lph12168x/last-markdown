@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { X, Trash2, Server } from 'lucide-react'
+import { X, Trash2, Server, FileText } from 'lucide-react'
 import { settingsClient } from '../../services/settingsClient'
-import type { RecentSshConnection } from '../../types/ipc'
+import type { RecentFile, RecentSshConnection } from '../../types/ipc'
 import type { SshConnectionConfig } from '../../types/ssh'
 import { useSshStore } from '../../stores/sshStore'
 import { SshConnectModal } from './SshConnectModal'
@@ -14,6 +14,7 @@ interface SettingsModalProps {
 export function SettingsModal({ onClose, onOpenRemoteFolder }: SettingsModalProps): JSX.Element {
   const { connect, isConnecting } = useSshStore()
   const [recentConnections, setRecentConnections] = useState<RecentSshConnection[]>([])
+  const [recentFiles, setRecentFiles] = useState<RecentFile[]>([])
   const [reconnectConnection, setReconnectConnection] = useState<RecentSshConnection | null>(null)
   const [directError, setDirectError] = useState<string | null>(null)
 
@@ -21,9 +22,13 @@ export function SettingsModal({ onClose, onOpenRemoteFolder }: SettingsModalProp
     let cancelled = false
 
     const load = async (): Promise<void> => {
-      const connections = await settingsClient.listRecentConnections()
+      const [connections, files] = await Promise.all([
+        settingsClient.listRecentConnections(),
+        settingsClient.listRecentFiles()
+      ])
       if (cancelled) return
       setRecentConnections(connections)
+      setRecentFiles(files)
     }
 
     void load()
@@ -31,6 +36,23 @@ export function SettingsModal({ onClose, onOpenRemoteFolder }: SettingsModalProp
       cancelled = true
     }
   }, [])
+
+  const handleOpenRecentFile = (file: RecentFile): void => {
+    // Same event the file tree and the native Recent Files menu use, so the
+    // text/image dispatch and the sidebar reveal live in one place.
+    window.dispatchEvent(new CustomEvent('file:open', { detail: { ...file, isDirectory: false } }))
+    onClose()
+  }
+
+  const handleRemoveRecentFile = async (file: RecentFile): Promise<void> => {
+    await settingsClient.removeRecentFile(file.id)
+    setRecentFiles((prev) => prev.filter((entry) => entry.id !== file.id))
+  }
+
+  const handleClearRecentFiles = async (): Promise<void> => {
+    await Promise.all(recentFiles.map((entry) => settingsClient.removeRecentFile(entry.id)))
+    setRecentFiles([])
+  }
 
   const handleRemoveConnection = async (connection: RecentSshConnection): Promise<void> => {
     await settingsClient.removeRecentConnection(connection.host, connection.username)
@@ -84,6 +106,54 @@ export function SettingsModal({ onClose, onOpenRemoteFolder }: SettingsModalProp
         </div>
 
         <div className="flex-1 space-y-6 overflow-auto pr-2">
+          <section>
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                Recent Files
+              </h3>
+              {recentFiles.length > 0 && (
+                <button
+                  onClick={() => void handleClearRecentFiles()}
+                  className="flex items-center gap-1 rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30"
+                >
+                  <Trash2 size={12} />
+                  Clear
+                </button>
+              )}
+            </div>
+            {recentFiles.length === 0 ? (
+              <div className="text-sm text-neutral-400 dark:text-neutral-500">No recent files</div>
+            ) : (
+              <ul className="max-h-52 space-y-1 overflow-auto rounded border border-neutral-200 p-2 dark:border-neutral-700">
+                {recentFiles.map((file) => (
+                  <li
+                    key={file.id}
+                    className="flex items-center justify-between gap-2 text-sm text-neutral-700 dark:text-neutral-300"
+                  >
+                    <button
+                      onClick={() => handleOpenRecentFile(file)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      title={file.path}
+                    >
+                      <FileText size={14} className="shrink-0 text-neutral-400" />
+                      <span className="shrink-0">{file.name}</span>
+                      <span className="truncate text-xs text-neutral-400 dark:text-neutral-500">
+                        {file.path}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => void handleRemoveRecentFile(file)}
+                      className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-red-600 dark:hover:bg-neutral-700"
+                      title="Remove"
+                    >
+                      <X size={12} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           <section>
             <div className="mb-2 flex items-center justify-between">
               <h3 className="text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">

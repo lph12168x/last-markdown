@@ -92,12 +92,24 @@ export interface WindowState {
 
 export type ThemeSetting = 'light' | 'dark'
 
+/**
+ * Everything needed to resume the last reading session: the open tabs in
+ * order, which one was active, and the scroll offsets keyed `<ref id>:<mode>`
+ * so each restored document reopens where the user stopped reading.
+ */
+export interface ReadingSession {
+  documents: RecentFile[]
+  activeId: string | null
+  scroll: Record<string, number>
+}
+
 export interface SettingsSchema {
   recentLocalDirs: string[]
   recentSshConnections: RecentSshConnection[]
   recentFiles: RecentFile[]
   windowState: WindowState
   theme: ThemeSetting
+  readingSession: ReadingSession
 }
 
 export const APP_CHANNELS = {
@@ -113,6 +125,7 @@ export const MENU_CHANNELS = {
   OPEN_RECENT_FOLDER: 'menu:open-recent-folder',
   OPEN_RECENT_FILE: 'menu:open-recent-file',
   OPEN_RECENT_SSH: 'menu:open-recent-ssh',
+  RESTORE_SESSION: 'menu:restore-session',
   REFRESH_FILE: 'menu:refresh-file',
   TOGGLE_LEFT_PANEL: 'menu:toggle-left-panel',
   TOGGLE_RIGHT_PANEL: 'menu:toggle-right-panel'

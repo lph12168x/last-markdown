@@ -52,7 +52,8 @@ const store = new ElectronStore<SettingsSchema>({
     recentSshConnections: [],
     recentFiles: [],
     windowState: { width: 0, height: 0 },
-    theme: 'light'
+    theme: 'light',
+    readingSession: { documents: [], activeId: null, scroll: {} }
   }
 })
 

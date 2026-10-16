@@ -4,6 +4,7 @@ import {
   clearRecentFiles,
   clearRecentLocalDirs,
   clearRecentConnections,
+  getSetting,
   listRecentConnections,
   listRecentFiles,
   listRecentLocalDirs
@@ -13,6 +14,26 @@ function sendToRenderer(channel: string, payload?: unknown): void {
   const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   if (!window || window.isDestroyed()) return
   window.webContents.send(channel, payload)
+}
+
+/**
+ * File ▸ Restore Last Session. The count comes from the persisted session, so
+ * the menu has to be rebuilt whenever the renderer writes it (see the
+ * `settings:set` handler).
+ */
+function buildRestoreSessionItem(): Electron.MenuItemConstructorOptions {
+  const count = getSetting('readingSession').documents.length
+  return {
+    label: count > 0 ? `Restore Last Session (${count})` : 'Restore Last Session',
+    enabled: count > 0,
+    toolTip:
+      count > 0
+        ? 'Reopen the documents that were open when the app last closed'
+        : 'No previous session to restore',
+    click: () => {
+      sendToRenderer(MENU_CHANNELS.RESTORE_SESSION)
+    }
+  }
 }
 
 function buildRecentSshSubmenu(): Electron.MenuItemConstructorOptions[] {
@@ -117,6 +138,8 @@ export function buildAppMenu(): void {
           sendToRenderer(MENU_CHANNELS.OPEN_FILE)
         }
       },
+      { type: 'separator' },
+      buildRestoreSessionItem(),
       { type: 'separator' },
       {
         label: 'Recent Folders',
