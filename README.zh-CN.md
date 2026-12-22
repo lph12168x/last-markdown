@@ -1,154 +1,101 @@
+<p align="center"><img src="build/icon.png" width="76" height="76" alt=""></p>
+
 # Last Markdown
 
-基于 Electron 与 React 的桌面 Markdown 编辑器。既支持本地目录，也支持通过 SSH/SFTP 直接编辑远端目录；提供所见即所得、源码、预览三种模式，并带有 Git 集成、大纲面板和按文档记忆的阅读位置。
+[![Native desktop](https://github.com/lph12168x/last-markdown/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/lph12168x/last-markdown/actions/workflows/build.yml) · [AGPL-3.0](LICENSE) · [English](README.md) · 简体中文
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+Last Markdown 是一款用 Rust 编写的桌面 Markdown 编辑器，适合阅读长篇手册、维护项目文档。你可以直接打开本机或 SSH 服务器上的目录，按章节跳转，编辑文件，再对照 Git 差异提交修改。
 
-## 功能
+## 获取应用
 
-### 工作区
-
-- 通过对话框或拖拽打开本地目录；通过 SSH/SFTP（密码、私钥或 agent）浏览并编辑远端目录。
-- 一个窗口可挂多个根目录。每一行工作区条目都能折叠，折叠后它名下的文件树与 Git 面板一起隐藏。
-- 从任何入口打开文件时，侧栏会自动定位：切到该文件所属根目录、展开它上层的各级文件夹、并把这一行滚动到可见位置。
-- 记住最近使用的目录、文件和 SSH 连接；最近文件可以在 **设置 → Recent Files** 里逐条删除。
-
-### 编辑
-
-- 所见即所得编辑由 [Milkdown](https://milkdown.dev/)（Crepe）驱动。
-- 源码编辑由 [CodeMirror](https://codemirror.net/) 6 驱动。
-- 预览支持 Mermaid 图表、admonition 容器和代码块语法高亮。
-- 图片等二进制文件以只读标签页单独打开。
-- 统一的查找栏，在预览、所见即所得和源码模式下都可用。
-
-### 阅读
-
-- 大纲面板在三种模式下都会跟随当前所在标题高亮，点击标题可跳转。
-- 阅读位置按**文档 + 模式**分别记忆，切换标签页不会跳到别的文件的位置。
-- **File ▸ Restore Last Session** 一键重新打开上次退出时仍处于打开状态的所有文档，并回到各自保存的位置。
-- **View ▸ Refresh File**（`F5`）从磁盘重新读取当前文件——被其他程序修改后用它刷新。
-
-### Git
-
-- 仓库状态、暂存/取消暂存、提交、分支切换和 diff 视图。
-- 对工作区内任意仓库生效，包括通过 SSH 打开的远端目录。
-
-## 快捷键
-
-| 快捷键 | 作用 |
+| 版本 | 下载与源码 |
 | --- | --- |
-| `Ctrl` + `O` | 打开目录 |
-| `Ctrl` + `Shift` + `O` | 打开文件 |
-| `Ctrl` + `S` | 保存当前文档 |
-| `Ctrl` + `F` | 在当前文档中查找 |
-| `F5` | 从磁盘刷新当前文档 |
-| `Ctrl` + `B` | 显示/隐藏左侧工作区栏 |
-| `Ctrl` + `Shift` + `B` | 显示/隐藏右侧大纲栏 |
-| `Ctrl` + `,` | 设置 |
-| `Ctrl` + `R` / `Ctrl` + `Shift` + `R` | 重载 / 强制重载窗口 |
-| `Ctrl` + `Shift` + `I` | 打开开发者工具 |
+| **Rust 2.x** · `main` | 从 [GitHub Actions](https://github.com/lph12168x/last-markdown/actions/workflows/build.yml?query=branch%3Amain) 获取 Windows、Linux 或 macOS 测试版，也可按下文步骤编译。 |
+| **Electron 1.x** · [electron 分支](https://github.com/lph12168x/last-markdown/tree/electron) | 旧版安装包见 [v1.0.1 发布页](https://github.com/lph12168x/last-markdown/releases/tag/v1.0.1)。 |
 
-双击分栏线可隐藏/显示该栏，拖动可调整宽度。
+下载 Rust 版时，请登录 GitHub，打开 `main` 分支上一次成功的 **Native desktop** 构建，在 **Artifacts** 中选择对应系统的压缩包。解压后运行程序。Linux 和 macOS 如缺少执行权限，可用 `chmod +x` 为可执行文件添加权限。
 
-## 数据存放位置
+Rust 版使用 eframe、egui 和 OpenGL，运行时无需 Node.js 或 WebView。首次启动时会尝试导入旧版工作区、最近项、阅读会话和主题。新版设置保存在系统配置目录的 `Last Markdown/native.json`，旧版配置会保留。由于排版变化，导入的阅读位置可能略有偏差。
 
-设置项（最近目录、最近文件、SSH 连接、主题、窗口尺寸、打开的标签页及阅读位置）保存在应用的 user-data 目录：
+## 阅读长篇手册
 
-- Windows：`%APPDATA%\Last Markdown`
-- Linux：`~/.config/Last Markdown`
-- macOS：`~/Library/Application Support/Last Markdown`
+预览只排版可视区域附近的内容，图片、Mermaid 图和代码高亮在后台处理。
 
-从旧名 *Composer Markdown Editor* 改名后，首次启动会自动把原来的设置文件复制过来，无需重新添加。
+- **按编号定位。** 右侧目录只收录以数字编号开头的 Markdown 标题。例如，`## 2.3 寄存器` 会按编号层级显示在第 2 章下。浏览文档开头自带的目录页时，右栏保持原位。读到正文标题后，右栏开始跟随并高亮当前章节。
+- **快速跳转。** 点击文内目录链接或右栏标题即可跳转。按编号或标题筛选后，按 Enter 打开首个结果。点击定位按钮可清空筛选并回到当前章节。按 F11 可进入专注阅读。
+- **调整滚动速度。** 鼠标滚轮默认 3 倍，可在设置中调到 1 至 6 倍。触控板的像素滚动和缩放手势保留原有灵敏度。设置中还可选择各模式独立记忆位置或跨模式跟随。
 
-## 技术栈
+## 编辑本地和远程文件
 
-- [Electron](https://www.electronjs.org/)
-- [React](https://react.dev/)
-- [TypeScript](https://www.typescriptlang.org/)
-- [Vite](https://vitejs.dev/) / [electron-vite](https://electron-vite.org/)
-- [Tailwind CSS](https://tailwindcss.com/)
-- [Zustand](https://github.com/pmndrs/zustand) 状态管理
-- [simple-git](https://github.com/steveukx/git-js) Git 操作
-- [ssh2](https://github.com/mscdex/ssh2) SSH/SFTP
+1. 打开本机目录，或点击 **SSH** 填写主机、用户名和端口。起始目录留空时进入远端主目录。支持默认密钥、SSH 代理、密码或指定私钥。登录密码与私钥口令仅在进程内使用。
+2. 浏览目录或输入绝对路径，点击“打开此目录”加入工作区。顶栏决定下次从哪里打开，底栏显示当前文件的位置。切换主机不会改变已打开标签的保存目标。
+3. 在预览、富文本和 Markdown 源码之间切换。超过 64 KiB 的文件默认使用段落编辑或每页 160 行的源码编辑，可在工具栏切换为连续编辑。保存前会检查外部修改，避免覆盖他人改动。
+4. 选中工作区目录后，文件树和 Git 面板随之切换。可以查看差异和历史、暂存、填写多行提交信息或切换分支。断开 SSH 前请先保存修改。断开后会关闭对应标签、移出工作区目录并清除本次认证信息。
 
-## 开始使用
+可以从最近菜单恢复上次会话，也可以将文件或文件夹拖入窗口。右键点击文件树可新建、刷新、重命名或删除。删除仅限文件和空文件夹，操作永久生效。将目录移出工作区会保留磁盘文件和已打开的标签。
 
-### 环境要求
+macOS 下请用 Command 代替下表中的 Ctrl。
 
-- Node.js 20+
-- npm 或 pnpm
+| 操作 | 快捷键 |
+| --- | --- |
+| 添加目录 / 打开文件 | `Ctrl+O` / `Ctrl+Shift+O` |
+| 查找 / 下一项 / 上一项 | `Ctrl+F` / `Enter` / `Shift+Enter` |
+| 保存 / 另存本机副本 | `Ctrl+S` / `Ctrl+Shift+S` |
+| 应用段落修改 / 重新加载 | `Ctrl+Enter` / `F5` |
+| 显示或隐藏工作区 / 文档目录 | `Ctrl+B` / `Ctrl+Shift+B` |
+| 专注阅读 / 系统全屏 | `F11` / `Ctrl+Shift+F11` |
+| 设置 / 关闭标签 | `Ctrl+,` / `Ctrl+W` |
 
-### 安装
+### 远程环境
 
-```bash
+本机需要 OpenSSH 客户端。在哪台主机使用 Git，就在哪台主机安装 Git。首次连接会接受并记录新的主机密钥，已知主机的密钥变化时会拒绝连接。
+
+| 模式 | 服务端要求 |
+| --- | --- |
+| SSH | 需要 POSIX shell、GNU findutils、coreutils 和 `cmp`。保存时需有所在目录的写入权限。 |
+| 仅 SFTP | 使用 SFTP v3，安全替换文件需要 `posix-rename@openssh.com` 扩展。无需远端 shell，此模式下无法使用远程 Git。 |
+
+### 预览限制
+
+文档使用 UTF-8 编码。预览不会自动下载 HTTP 图片。单个代码块超过 32 KiB 或 512 行时显示纯文本。复杂块编辑、HTML/CSS 和 Mermaid 的渲染效果可能与旧版不同，详见 [Electron 功能移植清单](docs/electron-parity.zh-CN.md)。
+
+## 从源码构建
+
+请安装稳定版 Rust 和系统链接器。Windows 可使用 Visual Studio C++ Build Tools 或 MinGW，macOS 使用 Xcode Command Line Tools，Linux 需要 X11 或 Wayland 以及 OpenGL。
+
+<details>
+<summary>Ubuntu 构建与桌面测试依赖</summary>
+
+~~~sh
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-0 \
+  libwayland-dev libgl1-mesa-dev libx11-dev libgl1-mesa-dri xvfb xauth \
+  fonts-noto-cjk fonts-noto-core fonts-dejavu-core
+~~~
+
+</details>
+
+~~~sh
+git clone https://github.com/lph12168x/last-markdown.git
 cd last-markdown
-npm install
-```
+cargo build --locked --release
+cargo run --locked --release -- README.zh-CN.md
+~~~
 
-### 开发
+生成的程序位于 `target/release/last-markdown`，Windows 下文件名带 `.exe`。制作 Windows 安装包时，先安装 NSIS 3，完成 Release 构建后创建 `dist` 目录，再运行 `makensis build/windows.nsi`，生成 `dist/Last-Markdown-Rust-Setup.exe`。
 
-```bash
-# 默认启动脚本
-npm run dev
+## 回归测试和性能测量
 
-# 没有可用 GPU 的 Linux 虚拟机 / rootless 容器
-npm run dev:linux
-```
+~~~sh
+cargo test --locked --release
+python3 tests/regression.py --desktop
+~~~
 
-### 构建
+Windows 可使用 `python`。远程读写测试需要显式启用并指定专用临时目录，详见[回归测试指南](tests/README.md)。以下命令可分别测量本机文档和远程手册。
 
-```bash
-npm run build
-```
+~~~sh
+cargo run --locked --release -- --bench run.json README.zh-CN.md
+cargo run --locked --release -- --bench remote.json --ssh user@host /absolute/path/manual.md
+~~~
 
-### 打包
-
-```bash
-# 当前平台
-npm run dist
-
-# 指定平台
-npm run dist:win
-npm run dist:mac
-npm run dist:linux
-```
-
-Windows 安装包必须在 Windows 上打（NSIS 限制），macOS 安装包必须在 macOS 上打。GitHub Actions 在每次推送到 `main` 时为三个平台各构建一份，并在 `v*` 标签上发布 GitHub Release。产物命名为 `<产品名>-<版本>-<平台>-<架构>[-<类型>].<ext>`，例如 `Last Markdown-1.0.1-win-x64-setup.exe`。
-
-### 代码检查与格式化
-
-```bash
-npm run lint
-npm run format
-```
-
-> 已知问题：Prettier 格式化 `package.json` 时会丢掉部分字段，而 `npm run format` 作用于整个仓库。建议只对改动过的文件执行 `prettier --write`，或把 `package.json` 排除在外。
-
-## 目录结构
-
-```
-src/
-├── components/
-│   ├── editor/        # 标签栏、所见即所得、源码、预览、图片、diff、查找、大纲
-│   ├── sidebar/       # 工作区条目、文件树、右键菜单、行内重命名
-│   ├── git/           # Git 面板、分支选择、提交对话框
-│   └── modals/        # 设置、SSH 连接、远端文件/目录选择
-├── main/              # Electron 主进程
-│   ├── git/           # 本地与远端 git 客户端
-│   ├── ipc/           # IPC 处理器注册
-│   ├── settings/      # 持久化设置存储
-│   ├── ssh/           # SSH / SFTP 客户端
-│   ├── index.ts       # 入口
-│   ├── menu.ts        # 原生应用菜单
-│   └── window.ts      # 窗口创建、文件监听
-├── preload/           # 暴露给渲染进程的 contextBridge API
-├── renderer/          # React 入口
-├── services/          # 渲染进程侧的文件/设置/后端服务客户端
-├── stores/            # zustand：文档、文件树、工作区、SSH、UI
-├── types/             # 共享类型与 IPC 通道名
-└── utils/             # Markdown 标题解析、路径、滚动位置记忆
-```
-
-## 许可证
-
-本项目采用 GNU Affero General Public License v3.0（AGPL-3.0）授权，详见 [LICENSE](./LICENSE)。
+基准测试使用隔离配置，在真实窗口中依次执行快速拖动、连续阅读和章节跳转，每轮 155 帧。报告中的 `open_ms` 表示文档就绪时间，`first_visible_layout_ms` 表示首次排版出可见内容的时间，单位均为毫秒，不含显示器呈现时间。报告名含 `snap` 时保存截图，含 `dark` 时使用深色主题，含 `snap-source` 时还会记录源码与预览切换。性能对比时请关闭截图。报告及 `.toc` 文件可能包含私有文档标题，请妥善保管。

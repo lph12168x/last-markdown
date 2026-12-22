@@ -1,154 +1,101 @@
+<p align="center"><img src="build/icon.png" width="76" height="76" alt=""></p>
+
 # Last Markdown
 
-A desktop Markdown editor built with Electron and React. It works on local folders **and** remote folders over SSH/SFTP, and combines a WYSIWYG editor, a source editor and a preview with Git integration, an outline panel and per-document reading positions.
+[![Native desktop](https://github.com/lph12168x/last-markdown/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/lph12168x/last-markdown/actions/workflows/build.yml) · [AGPL-3.0](LICENSE) · English · [简体中文](README.zh-CN.md)
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+Last Markdown is a native Markdown editor for reading large manuals and editing files on your computer or over SSH. Open a remote folder, jump to a numbered section, edit the text, and review the Git diff in the same window.
 
-## Features
+## Get the app
 
-### Workspaces
-
-- Open a local folder through the dialog or by drag-and-drop, or browse a remote folder over SSH/SFTP (password, private key or agent).
-- Several roots in one window. Each workspace row collapses, hiding the file tree and the Git panel that belong to it.
-- Opening a file from anywhere reveals it in the sidebar: its root is activated, the folders above it expand and its row scrolls into view.
-- Recently used folders, files and SSH connections are remembered. Recent files can be removed one by one in **Settings → Recent Files**.
-
-### Editing
-
-- WYSIWYG editing powered by [Milkdown](https://milkdown.dev/) (Crepe).
-- Source editing powered by [CodeMirror](https://codemirror.net/) 6.
-- Preview with Mermaid diagrams, admonition containers and syntax-highlighted code blocks.
-- Images and other binary files open in their own read-only tab.
-- One find bar that works across preview, WYSIWYG and source modes.
-
-### Reading
-
-- The outline panel follows the heading currently in view in every mode, and jumps to a heading when you click it.
-- Scroll position is remembered **per document and per mode**, so switching tabs never moves you to another file's position.
-- **File ▸ Restore Last Session** reopens every document that was open when the app last closed, each at its saved position.
-- **View ▸ Refresh File** (`F5`) re-reads the current file from disk — use it after another program has edited the file.
-
-### Git
-
-- Repository status, stage / unstage, commit, branch switching and a diff view.
-- Works for any repository inside the opened workspace, including remote folders over SSH.
-
-## Keyboard shortcuts
-
-| Shortcut | Action |
+| Version | Where to get it |
 | --- | --- |
-| `Ctrl` + `O` | Open folder |
-| `Ctrl` + `Shift` + `O` | Open file |
-| `Ctrl` + `S` | Save current document |
-| `Ctrl` + `F` | Find in the current document |
-| `F5` | Refresh the current document from disk |
-| `Ctrl` + `B` | Show / hide the workspace column |
-| `Ctrl` + `Shift` + `B` | Show / hide the outline column |
-| `Ctrl` + `,` | Settings |
-| `Ctrl` + `R` / `Ctrl` + `Shift` + `R` | Reload / force reload the window |
-| `Ctrl` + `Shift` + `I` | Toggle developer tools |
+| **Rust 2.x** · `main` | [GitHub Actions builds](https://github.com/lph12168x/last-markdown/actions/workflows/build.yml?query=branch%3Amain) for Windows, Linux and macOS, or build from source below. |
+| **Electron 1.x** · [electron branch](https://github.com/lph12168x/last-markdown/tree/electron) | [Download v1.0.1](https://github.com/lph12168x/last-markdown/releases/tag/v1.0.1) for the previous desktop app. |
 
-Double-clicking a column divider hides or shows that column; dragging it resizes.
+For a Rust build, sign in to GitHub, open a successful **Native desktop** run on `main`, and download the **Artifacts** archive for your OS. Extract the archive before launching the executable. On Linux and macOS you may need to restore the executable bit with `chmod +x`.
 
-## Data location
+The Rust app uses eframe, egui and OpenGL. It runs without a browser engine or Node.js. On first launch it can import your previous workspace, recent items and theme. It writes settings to `Last Markdown/native.json` in the OS configuration directory and leaves the old settings intact.
 
-Settings (recent folders, recent files, SSH connections, theme, window size, open tabs and reading positions) live in the app's user-data directory:
+## Read a long document
 
-- Windows: `%APPDATA%\Last Markdown`
-- Linux: `~/.config/Last Markdown`
-- macOS: `~/Library/Application Support/Last Markdown`
+The preview lays out blocks near the viewport. Images, Mermaid diagrams and syntax highlighting are processed in the background.
 
-On the first launch after the rename from *Composer Markdown Editor*, the previous settings file is copied over automatically, so nothing has to be re-added by hand.
+- **Navigate by section.** Only Markdown headings that start with a number appear in the outline. For example, `## 2.3 Registers` appears under chapter 2. Scrolling through a table of contents at the start of the file leaves the sidebar in place. The highlight follows the actual headings in the body.
+- **Find your place.** Filter by chapter number or title and press Enter to open the first match. Click the locate button to clear the filter and return to the current chapter. Use F11 for focused reading.
+- **Adjust scrolling.** Wheel speed defaults to 3× and ranges from 1× to 6× in Settings. Pixel scrolling and zoom gestures keep their normal sensitivity.
 
-## Tech Stack
+## Edit local and remote files
 
-- [Electron](https://www.electronjs.org/)
-- [React](https://react.dev/)
-- [TypeScript](https://www.typescriptlang.org/)
-- [Vite](https://vitejs.dev/) / [electron-vite](https://electron-vite.org/)
-- [Tailwind CSS](https://tailwindcss.com/)
-- [Zustand](https://github.com/pmndrs/zustand) for state management
-- [simple-git](https://github.com/steveukx/git-js) for Git operations
-- [ssh2](https://github.com/mscdex/ssh2) for SSH/SFTP
+1. Open a local folder or click **SSH** and enter a host, user and port. Leave the folder blank to start at the remote home directory. Use an SSH agent, a default key, a password or a private key with an optional passphrase. Passwords and passphrases stay in memory.
+2. Choose a folder to add to the workspace. The top bar controls where the next file opens. The status bar identifies the current file. Switching hosts leaves each tab's save destination unchanged.
+3. Switch between preview, rich text and Markdown source. Files larger than 64 KiB open in block editing or 160-line source pages. Use the toolbar to switch to continuous editing. The editor checks for external changes before overwriting a file.
+4. Select a workspace root to switch the file tree and Git panel. Inspect diffs, stage changes, write multiline commits, view history or switch branches. Save pending edits before disconnecting. Disconnecting closes that host’s tabs and removes its workspace roots.
 
-## Getting Started
+Use the recent menu to restore the previous session. Drag files or folders into the window, or use the tree's context menu to manage them. Deletion is permanent and limited to files and empty folders.
 
-### Prerequisites
+On macOS, use Command for the Ctrl shortcuts listed below.
 
-- Node.js 20+
-- npm or pnpm
+| Action | Shortcut |
+| --- | --- |
+| Add folder / open files | `Ctrl+O` / `Ctrl+Shift+O` |
+| Search / next / previous | `Ctrl+F` / `Enter` / `Shift+Enter` |
+| Save / save a local copy | `Ctrl+S` / `Ctrl+Shift+S` |
+| Apply a block edit / reload | `Ctrl+Enter` / `F5` |
+| Toggle workspace / outline | `Ctrl+B` / `Ctrl+Shift+B` |
+| Focus mode / fullscreen | `F11` / `Ctrl+Shift+F11` |
+| Settings / close tab | `Ctrl+,` / `Ctrl+W` |
 
-### Install
+### Remote requirements
 
-```bash
+Install OpenSSH locally and Git on each host where you use Git features. The first connection accepts a new host key. A changed key blocks reconnection.
+
+| Mode | Server requirements |
+| --- | --- |
+| SSH | POSIX shell, GNU findutils, coreutils and `cmp`. Saving needs write access to the containing directory. |
+| SFTP only | SFTP v3 and `posix-rename@openssh.com` for safe replacement. No shell is required. Remote Git is unavailable. |
+
+### Preview limits
+
+Use UTF-8 files. The preview does not fetch HTTP images. Code blocks above 32 KiB or 512 lines use plain text. Complex block editing, HTML/CSS and Mermaid rendering may differ from the Electron version. See the [feature comparison](docs/electron-parity.zh-CN.md) in Chinese.
+
+## Build from source
+
+Install stable Rust and a system linker. On Windows use Visual Studio C++ Build Tools or MinGW. On macOS install the Xcode Command Line Tools. On Linux use X11 or Wayland with OpenGL.
+
+<details>
+<summary>Ubuntu dependencies for building and running desktop tests</summary>
+
+~~~sh
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-0 \
+  libwayland-dev libgl1-mesa-dev libx11-dev libgl1-mesa-dri xvfb xauth \
+  fonts-noto-cjk fonts-noto-core fonts-dejavu-core
+~~~
+
+</details>
+
+~~~sh
+git clone https://github.com/lph12168x/last-markdown.git
 cd last-markdown
-npm install
-```
+cargo build --locked --release
+cargo run --locked --release -- README.md
+~~~
 
-### Development
+The executable is `target/release/last-markdown` (`.exe` on Windows). For a per-user Windows installer, install NSIS 3, create the `dist` directory and run `makensis build/windows.nsi` after building.
 
-```bash
-# Default dev script
-npm run dev
+## Tests and benchmarks
 
-# Linux VMs / rootless containers without a working GPU
-npm run dev:linux
-```
+~~~sh
+cargo test --locked --release
+python3 tests/regression.py --desktop
+~~~
 
-### Build
+Use `python` on Windows. The [regression guide](tests/README.md) covers setup, optional SSH tests and dedicated scratch directories. Run the window benchmark against a local file or a remote manual.
 
-```bash
-npm run build
-```
+~~~sh
+cargo run --locked --release -- --bench run.json README.md
+cargo run --locked --release -- --bench remote.json --ssh user@host /absolute/path/manual.md
+~~~
 
-### Package
-
-```bash
-# Current platform
-npm run dist
-
-# Specific platform
-npm run dist:win
-npm run dist:mac
-npm run dist:linux
-```
-
-Windows packaging has to run on Windows (NSIS needs it); macOS packaging has to run on macOS. GitHub Actions builds all three on every push to `main`, and publishes a GitHub Release for `v*` tags. Assets are named `<Product>-<version>-<platform>-<arch>[-<kind>].<ext>`, for example `Last Markdown-1.0.1-win-x64-setup.exe`.
-
-### Lint & Format
-
-```bash
-npm run lint
-npm run format
-```
-
-> Known issue: Prettier drops fields from `package.json` when it formats it, and `npm run format` covers the whole repository. Run `prettier --write` on the files you touched instead of the whole tree, or keep `package.json` out of it.
-
-## Project Structure
-
-```
-src/
-├── components/
-│   ├── editor/        # tabs, WYSIWYG, source, preview, image, diff, find, outline
-│   ├── sidebar/       # workspace rows, file tree, context menu, inline rename
-│   ├── git/           # Git panel, branch selector, commit dialog
-│   └── modals/        # settings, SSH connect, remote file / path pickers
-├── main/              # Electron main process
-│   ├── git/           # local and remote git clients
-│   ├── ipc/           # IPC handler registration
-│   ├── settings/      # persistent settings store
-│   ├── ssh/           # SSH / SFTP clients
-│   ├── index.ts       # entry point
-│   ├── menu.ts        # native application menu
-│   └── window.ts      # window creation, file watching
-├── preload/           # contextBridge API exposed to the renderer
-├── renderer/          # React entry point
-├── services/          # renderer-side clients for fs / settings / providers
-├── stores/            # zustand stores: documents, tree, workspace, ssh, ui
-├── types/             # shared types and IPC channel names
-└── utils/             # markdown heading parsing, paths, scroll memory
-```
-
-## License
-
-This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](./LICENSE) for details.
+The benchmark uses isolated settings. It measures first visible layout and three 155-frame passes for scrollbar dragging, continuous reading and section jumps. Times are in milliseconds and exclude physical display latency. Add `snap` to the report name for screenshots or `dark` for dark mode. For timing comparisons, omit screenshots. Keep reports and their `.toc` files private when they contain sensitive headings.

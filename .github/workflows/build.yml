@@ -1,134 +1,64 @@
-name: Build and Release
+name: Native desktop
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - "v*"
+    branches: [main, "perf/**"]
+    tags: ["v*"]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  lint-and-build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Build
-        run: npm run build
-
-  # Packages installers and uploads them as run artifacts. Runs on every
-  # commit push to main; version tags additionally feed the release job.
-  package:
-    needs: lint-and-build
-    if: github.event_name == 'push'
+  build:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: linux
-          - os: windows-latest
-            target: win
-          - os: macos-latest
-            target: mac
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Sync package.json version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
+          components: rustfmt, clippy
+      - if: runner.os == 'Linux'
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          echo "Setting package.json version to ${TAG}"
-          node -e "const fs=require('fs');const p='package.json';const j=JSON.parse(fs.readFileSync(p));j.version='${TAG}';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
-
-      - name: Build
-        run: npm run build
-
-      - name: Package (${{ matrix.target }})
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev libx11-dev xvfb xauth libgl1-mesa-dri fonts-noto-cjk fonts-noto-core fonts-dejavu-core
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --release
+      - name: Desktop regression with generated fixtures
+        if: runner.os == 'Linux'
         env:
-          # Set these secrets in the repository settings to enable macOS signing and notarization.
-          # APPLE_ID: ${{ secrets.APPLE_ID }}
-          # APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
-          # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --${{ matrix.target }} --publish never
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" cargo test --locked --release --test desktop desktop_ -- --ignored --test-threads=1
+      - run: cargo build --locked --release
+      - shell: bash
+        run: |
+          mkdir release
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/last-markdown.exe release/last-markdown-Windows.exe
+          else
+            cp target/release/last-markdown "release/last-markdown-$RUNNER_OS"
+          fi
+      - uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.target }}
-          path: |
-            dist/*.exe
-            dist/*.zip
-            dist/*.dmg
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.rpm
-            dist/*.snap
-            dist/latest-linux.yml
-            dist/latest-mac.yml
-            dist/builder-effective-config.yaml
-
-      - name: Upload Windows portable exe
-        if: matrix.target == 'win'
-        uses: actions/upload-artifact@v4
-        with:
-          name: portable-win
-          path: dist/*-portable.exe
-
-  # Publishes a GitHub Release only for formal version tags (v*); the
-  # release assets are downloaded from the artifacts built by `package`.
+          name: last-markdown-${{ runner.os }}
+          path: release/
   release:
-    needs: package
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: artifacts
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            artifacts/dist-linux/**/*
-            artifacts/dist-mac/**/*
-            artifacts/dist-win/**/*
-            artifacts/portable-win/**/*
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --generate-notes
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
