@@ -12,21 +12,8 @@ import { ImageViewer } from './ImageViewer'
 import { DiffViewer } from './DiffViewer'
 import { StatusBar } from './StatusBar'
 import { FindBar, type FindController } from './FindBar'
-import type { Heading } from './TocPanel'
 
-export interface EditorPaneProps {
-  /**
-   * Called by editors that drive the outline highlight themselves (currently
-   * only `SourceEditor`; `MarkdownEditor` / `MarkdownPreview` observe the DOM
-   * directly via the App-level IntersectionObserver).
-   *
-   * Caller is responsible for any click-driven lock so the outline click
-   * that scrolled the body is not clobbered by the editor's own report.
-   */
-  onActiveHeadingChange?: (heading: Heading | null) => void
-}
-
-export function EditorPane({ onActiveHeadingChange }: EditorPaneProps = {}): JSX.Element {
+export function EditorPane(): JSX.Element {
   const {
     document,
     documents,
@@ -168,7 +155,7 @@ export function EditorPane({ onActiveHeadingChange }: EditorPaneProps = {}): JSX
       // event, so this also ends the retry loop once the offset has landed.
       if (settled || scrolled) return
       const holder = pane.querySelector<HTMLElement>('[data-editor-scroll="true"]')
-      if (!holder) return
+      if (!holder || holder.hasAttribute('aria-busy')) return
       const cmScroller = holder.querySelector<HTMLElement>('.cm-scroller')
       // CodeMirror builds its own scroller a frame later; setting the offset on
       // the wrapper would just be ignored.
@@ -190,11 +177,16 @@ export function EditorPane({ onActiveHeadingChange }: EditorPaneProps = {}): JSX
       scroller.scrollTop = applied
     }
 
+    const cancelRestore = (): void => { settled = true }
+    pane.addEventListener('outline-jump', cancelRestore)
+    pane.addEventListener('preview-ready', restore)
     restore()
     // 30ms covers ProseMirror's first paint; 300ms covers a slow Mermaid swap.
     ;[30, 120, 300].forEach((delay) => timers.push(setTimeout(restore, delay)))
 
     return () => {
+      pane.removeEventListener('outline-jump', cancelRestore)
+      pane.removeEventListener('preview-ready', restore)
       pane.removeEventListener('scroll', handleScroll, true)
       timers.forEach(clearTimeout)
     }
@@ -313,6 +305,7 @@ export function EditorPane({ onActiveHeadingChange }: EditorPaneProps = {}): JSX
             />
           ) : editorMode === 'preview' ? (
             <MarkdownPreview
+              key={document.ref.id + ':' + document.revision}
               content={document.content}
               baseRef={document.ref}
               onFindController={registerFindController}
@@ -322,7 +315,6 @@ export function EditorPane({ onActiveHeadingChange }: EditorPaneProps = {}): JSX
               key={`${document.ref.id}:${document.revision}`}
               content={document.rawContent}
               onChange={updateRawContent}
-              onActiveHeadingChange={onActiveHeadingChange}
               onFindController={registerFindController}
             />
           )

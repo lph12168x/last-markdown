@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, ipcMain, Menu } from 'electron'
+import { app, BrowserWindow, screen, ipcMain, Menu } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import { APP_CHANNELS } from '../types/ipc'
@@ -42,6 +42,12 @@ export function createMainWindow(): BrowserWindow {
       experimentalFeatures: false,
       webSecurity: true
     }
+  })
+
+  // Distinguish local test builds from installed copies with the same name.
+  mainWindow.on('page-title-updated', (event, title) => {
+    event.preventDefault()
+    mainWindow?.setTitle(title + ' ' + app.getVersion())
   })
 
   if (savedState.maximized) {

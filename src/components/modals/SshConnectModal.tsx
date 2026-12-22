@@ -4,6 +4,9 @@ import { useSshStore } from '../../stores/sshStore'
 import { fileSystemClient } from '../../services/fileSystemClient'
 import type { RecentSshConnection } from '../../types/ipc'
 
+const fieldClass =
+  'w-full min-w-0 rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-100 dark:placeholder:text-neutral-400 dark:focus:border-blue-400'
+
 interface SshConnectModalProps {
   onClose: () => void
   initialValues?: Partial<RecentSshConnection>
@@ -81,47 +84,47 @@ export function SshConnectModal({ onClose, initialValues, onConnected }: SshConn
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-lg">
-        <h2 className="mb-4 text-lg font-semibold text-neutral-900">Connect to SSH Server</h2>
+      <div className="w-full max-w-md rounded-lg bg-white p-6 text-neutral-900 shadow-lg dark:bg-neutral-900 dark:text-neutral-100 dark:[color-scheme:dark]">
+        <h2 className="mb-4 text-lg font-semibold">Connect to SSH Server</h2>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Host</label>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Host</label>
             <input
               type="text"
               value={host}
               onChange={(e) => setHost(e.target.value)}
               placeholder="example.com"
-              className="w-full rounded border border-neutral-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              className={fieldClass}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Port</label>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Port</label>
             <input
               type="text"
               value={port}
               onChange={(e) => setPort(e.target.value)}
-              className="w-full rounded border border-neutral-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              className={fieldClass}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Username</label>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Username</label>
             <input
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded border border-neutral-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              className={fieldClass}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Authentication</label>
+            <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Authentication</label>
             <select
               value={auth}
               onChange={(e) => setAuth(e.target.value as SshAuthMethod)}
-              className="w-full rounded border border-neutral-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              className={fieldClass}
             >
               <option value="password">Password</option>
               <option value="privateKey">Private Key</option>
@@ -131,12 +134,12 @@ export function SshConnectModal({ onClose, initialValues, onConnected }: SshConn
 
           {auth === 'password' && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-600">Password</label>
+              <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Password</label>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded border border-neutral-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                className={fieldClass}
               />
             </div>
           )}
@@ -144,38 +147,38 @@ export function SshConnectModal({ onClose, initialValues, onConnected }: SshConn
           {auth === 'privateKey' && (
             <>
               <div>
-                <label className="mb-1 block text-xs font-medium text-neutral-600">Private Key</label>
+                <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Private Key</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={privateKeyPath}
                     onChange={(e) => setPrivateKeyPath(e.target.value)}
                     placeholder="~/.ssh/id_rsa"
-                    className="flex-1 rounded border border-neutral-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    className={fieldClass}
                   />
                   <button
                     type="button"
                     onClick={handleSelectKey}
-                    className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+                    className="rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50 dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700"
                   >
                     Browse
                   </button>
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-neutral-600">Passphrase (optional)</label>
+                <label className="mb-1 block text-xs font-medium text-neutral-600 dark:text-neutral-300">Passphrase (optional)</label>
                 <input
                   type="password"
                   value={passphrase}
                   onChange={(e) => setPassphrase(e.target.value)}
-                  className="w-full rounded border border-neutral-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  className={fieldClass}
                 />
               </div>
             </>
           )}
 
           {(formError || error) && (
-            <div className="rounded bg-red-50 p-2 text-xs text-red-600">{formError || error}</div>
+            <div className="rounded bg-red-50 p-2 text-xs text-red-600 dark:bg-red-950 dark:text-red-300">{formError || error}</div>
           )}
 
           <div className="flex justify-end gap-2 pt-2">
@@ -183,7 +186,7 @@ export function SshConnectModal({ onClose, initialValues, onConnected }: SshConn
               type="button"
               onClick={onClose}
               disabled={isConnecting}
-              className="rounded px-4 py-2 text-sm text-neutral-600 hover:bg-neutral-100 disabled:opacity-50"
+              className="rounded px-4 py-2 text-sm text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-50"
             >
               Cancel
             </button>

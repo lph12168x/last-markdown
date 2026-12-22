@@ -8,7 +8,7 @@ import { WorkspacePanel } from '../components/sidebar/WorkspacePanel'
 import { FileTree } from '../components/sidebar/FileTree'
 import { GitPanel } from '../components/git/GitPanel'
 import { EditorPane } from '../components/editor/EditorPane'
-import { TocPanel, type Heading } from '../components/editor/TocPanel'
+import { TocPanel } from '../components/editor/TocPanel'
 import type { FileRef } from '../types/file'
 import { fileSystemClient } from '../services/fileSystemClient'
 import { settingsClient } from '../services/settingsClient'
@@ -561,206 +561,7 @@ function App(): JSX.Element {
     return unsubscribe
   }, [currentDocument])
 
-  // Outline synchronization: track the heading currently visible at the top
-  // of the editor scroller and pass it to <TocPanel> for highlighting.
   const editorMode = useUiStore((s) => s.editorMode)
-  const [activeHeading, setActiveHeading] = useState<Heading | null>(null)
-  // While the outline itself programmatically scrolls the body, the
-  // IntersectionObserver will momentarily disagree with the clicked target.
-  // This ref locks `activeHeading` for a short window so the highlight does
-  // not flicker during that settle period.
-  const scrollLockUntilRef = useRef<number>(0)
-
-  // Scroll the editor to the heading selected in the outline panel.
-  const handleHeadingClick = (heading: Heading): void => {
-    const editorPane = document.querySelector('[data-editor-pane="true"]')
-    if (!editorPane) return
-
-    const scrollContainer = editorPane.querySelector('[data-editor-scroll="true"]')
-    if (!(scrollContainer instanceof HTMLElement)) return
-
-    // Source mode renders headings only as plain `.cm-line` text — there is
-    // no semantic `<hN>` DOM node for the legacy DOM lookup to find. App
-    // dispatches a CustomEvent that SourceEditor listens for; it translates
-    // the 0-indexed `heading.line` into a CodeMirror position and scrolls.
-    const isSourceMode = editorMode === 'source'
-    if (isSourceMode) {
-      scrollContainer.dispatchEvent(
-        new CustomEvent('editor:scroll-to-line', { detail: { line: heading.line } })
-      )
-      setActiveHeading(heading)
-      scrollLockUntilRef.current = Date.now() + 320
-      return
-    }
-
-    const allHeadings = editorPane.querySelectorAll(`h${heading.level}`)
-    const target = allHeadings[heading.levelIndex]
-    if (!(target instanceof HTMLElement)) {
-      // Heading not yet in DOM (e.g. preview still re-rendering). Fall back
-      // to the native scrollIntoView so the click still does *something*.
-      void editorPane.querySelector('[data-editor-scroll="true"]')?.scrollTo({ top: 0 })
-      setActiveHeading(heading)
-      scrollLockUntilRef.current = Date.now() + 320
-      return
-    }
-
-    const offset = target.offsetTop - scrollContainer.offsetTop - 16
-    scrollContainer.scrollTo({ top: Math.max(0, offset), behavior: 'auto' })
-    setActiveHeading(heading)
-    scrollLockUntilRef.current = Date.now() + 320
-  }
-
-  /**
-   * Receive a heading picked by an editor (currently only `SourceEditor`,
-   * which does not render semantic `<hN>` elements and so cannot be observed
-   * via IntersectionObserver).
-   *
-   * Guarded by `scrollLockUntilRef` so the outline click that triggered the
-   * scroll does not get clobbered by the editor's own scroll-driven report.
-   */
-  const handleEditorActiveHeadingChange = useCallback((heading: Heading | null): void => {
-    if (Date.now() < scrollLockUntilRef.current) return
-    setActiveHeading(heading)
-  }, [])
-
-  // Watch the editor scroll container and keep `activeHeading` in sync.
-  //
-  // DOM-based observation only works for `edit` and `preview` modes, where
-  // the editor renders semantic `<hN>` elements inside the scroll container.
-  // In `source` mode the editor is a CodeMirror instance that renders flat
-  // `.cm-line` nodes only; <SourceEditor> drives `activeHeading` itself via
-  // the `onActiveHeadingChange` prop. In `diff` mode there is no document
-  // body to scroll, so we leave the highlight cleared.
-  //
-  // Effect fires only when the document or view mode changes; observers are
-  // torn down and rebuilt on each cycle so we never leak listeners onto a
-  // detached DOM (Crepe mounts asynchronously).
-  useEffect(() => {
-    if (editorMode !== 'edit' && editorMode !== 'preview') {
-      // `source` mode: SourceEditor reports headings to us via callback.
-      // `diff` mode: nothing to highlight.
-      return
-    }
-
-    let io: IntersectionObserver | null = null
-    let mo: MutationObserver | null = null
-    let initTimer: ReturnType<typeof setTimeout> | null = null
-    let raf: number | null = null
-    let scrollContainer: HTMLElement | null = null
-    let scrollListener: (() => void) | null = null
-
-    const pickActive = (): void => {
-      if (!scrollContainer) return
-      // Skip while a click-driven scroll is settling.
-      if (Date.now() < scrollLockUntilRef.current) return
-
-      const containerRect = scrollContainer.getBoundingClientRect()
-      const viewportH = scrollContainer.clientHeight
-      // Active band: the top 40% of the visible scroll area. A heading
-      // becomes active as soon as its top edge scrolls up past the 40% line;
-      // this matches the "section the user is currently reading" UX used by
-      // Notion / Typora / VSCode Outline.
-      const activeLimit = containerRect.top + viewportH * 0.4
-
-      let best: { heading: Heading; top: number } | null = null
-
-      for (let level = 1; level <= 6; level += 1) {
-        const nodes = scrollContainer.querySelectorAll(`h${level}`)
-        // for...of (not forEach) so TS keeps `best` typed as the declared
-        // union across iterations — forEach callback narrows reassigned
-        // `let`s down to `never` on the second assignment.
-        for (const [idx, node] of Array.from(nodes).entries()) {
-          if (!(node instanceof HTMLElement)) continue
-          const top = node.getBoundingClientRect().top
-          if (top <= activeLimit && (best === null || top > best.top)) {
-            best = {
-              heading: { level, levelIndex: idx, line: 0, text: node.textContent ?? '' },
-              top
-            }
-          }
-        }
-      }
-
-      setActiveHeading(best ? best.heading : null)
-    }
-
-    const attachToContainer = (next: HTMLElement): void => {
-      // Tear down anything we previously attached to an old container.
-      io?.disconnect()
-      mo?.disconnect()
-      if (scrollContainer && scrollListener) {
-        scrollContainer.removeEventListener('scroll', scrollListener)
-      }
-
-      scrollContainer = next
-
-      // We don't actually use the IO callback anymore — the scroll listener
-      // and MutationObserver already cover all the events we need (scroll,
-      // DOM mutation) and `pickActive` is fully deterministic from layout.
-      // But we still want to observe so the browser batches Intersection
-      // notifications efficiently. Keeping the observer is cheap and gives
-      // us a redundant trigger when headings enter/leave the viewport.
-      io = new IntersectionObserver(pickActive, {
-        root: scrollContainer,
-        rootMargin: '0px 0px -60% 0px',
-        threshold: [0, 1]
-      })
-
-      const observeHeadings = (): void => {
-        if (!scrollContainer || !io) return
-        for (let level = 1; level <= 6; level += 1) {
-          scrollContainer.querySelectorAll(`h${level}`).forEach((node) => {
-            if (node instanceof HTMLElement) io!.observe(node)
-          })
-        }
-      }
-
-      observeHeadings()
-      // Crepe renders headings asynchronously after `create()`. Watching the
-      // subtree lets us pick up newly created `<hN>` elements and recompute
-      // the active heading whenever the DOM mutates underneath us.
-      mo = new MutationObserver(() => {
-        observeHeadings()
-        pickActive()
-      })
-      mo.observe(scrollContainer, { childList: true, subtree: true })
-
-      // Belt-and-suspenders: also re-evaluate on every scroll tick. Long
-      // bodies and elastic scroll can move the top heading without any IO
-      // entry change, and we want the highlight to keep following.
-      scrollListener = (): void => pickActive()
-      scrollContainer.addEventListener('scroll', scrollListener, { passive: true })
-
-      pickActive()
-    }
-
-    const tryAttach = (): void => {
-      const editorPane = document.querySelector('[data-editor-pane="true"]')
-      const next = editorPane?.querySelector('[data-editor-scroll="true"]')
-      if (!(next instanceof HTMLElement)) return
-      if (next === scrollContainer) return
-      attachToContainer(next)
-    }
-
-    // Crepe mounts asynchronously; the container may not exist on the first
-    // synchronous pass. Try once now, once after a short delay, and once
-    // again on the next frame as a last-chance catch.
-    tryAttach()
-    initTimer = setTimeout(tryAttach, 150)
-    raf = requestAnimationFrame(tryAttach)
-
-    return () => {
-      if (initTimer) clearTimeout(initTimer)
-      if (raf !== null) cancelAnimationFrame(raf)
-      io?.disconnect()
-      mo?.disconnect()
-      if (scrollContainer && scrollListener) {
-        scrollContainer.removeEventListener('scroll', scrollListener)
-      }
-      scrollContainer = null
-      scrollListener = null
-    }
-  }, [editorMode, currentDocument?.ref.id])
 
   return (
     <div className="flex h-screen w-screen bg-neutral-50 text-neutral-900 dark:bg-neutral-900 dark:text-white">
@@ -830,7 +631,7 @@ function App(): JSX.Element {
         </>
       )}
       <main className="flex flex-1 flex-col overflow-hidden bg-white dark:bg-neutral-900">
-        {!activeRoot ? (
+        {!activeRoot && !currentDocument ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 text-neutral-500 dark:text-neutral-400">
             <FolderOpen size={48} />
             <p className="text-lg text-neutral-700 dark:text-neutral-200">No folder opened</p>
@@ -864,10 +665,10 @@ function App(): JSX.Element {
             <p className="text-xs text-neutral-500 dark:text-neutral-500">or press Ctrl+O</p>
           </div>
         ) : (
-          <EditorPane onActiveHeadingChange={handleEditorActiveHeadingChange} />
+          <EditorPane />
         )}
       </main>
-      {currentDocument && rightVisible && (
+      {currentDocument?.kind === 'markdown' && editorMode !== 'diff' && rightVisible && (
         <>
           <div
             className="group flex w-1 cursor-col-resize items-center justify-center border-l border-neutral-200 bg-neutral-100 hover:bg-blue-200 dark:border-neutral-700 dark:bg-neutral-800 dark:hover:bg-blue-900/50"
@@ -882,9 +683,9 @@ function App(): JSX.Element {
             style={{ width: rightWidth, minWidth: 180, maxWidth: 480 }}
           >
             <TocPanel
-              document={currentDocument}
-              onHeadingClick={handleHeadingClick}
-              activeHeading={activeHeading}
+              key={`${currentDocument.ref.id}:${currentDocument.revision}:${editorMode}`}
+              source={editorMode === 'source' ? currentDocument.rawContent : currentDocument.content}
+              mode={editorMode}
             />
           </aside>
         </>

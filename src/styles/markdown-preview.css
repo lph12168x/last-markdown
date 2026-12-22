@@ -1,3 +1,17 @@
+.markdown-preview img.pending-image {
+  min-width: 1em;
+  min-height: 1em;
+}
+
+.markdown-preview p > img.pending-image:only-child:not([height]) {
+  min-height: 10rem;
+}
+
+.markdown-preview[aria-busy="true"]:empty::before {
+  content: 'Loading preview…';
+  opacity: 0.65;
+}
+
 .markdown-preview h1,
 .markdown-preview h2,
 .markdown-preview h3,

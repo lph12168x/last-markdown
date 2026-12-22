@@ -1,9 +1,8 @@
+import { filterContentsLists } from '../../utils/previewContents'
+import { markdownTask } from '../../utils/markdownTask'
 import { useEffect, useRef } from 'react'
-import markdownIt from 'markdown-it'
-import markdownItContainer from 'markdown-it-container'
 import DOMPurify from 'dompurify'
 import mermaid from 'mermaid'
-import hljs from 'highlight.js/lib/common'
 import type { FileRef } from '../../types/file'
 import { fileSystemClient } from '../../services/fileSystemClient'
 import '../../styles/markdown-preview.css'
@@ -20,112 +19,6 @@ interface MarkdownPreviewProps {
   onFindController?: (controller: FindController) => void
 }
 
-// Independent escape helper so the highlight() callback doesn't have to
-// reference `md` inside its own initializer (which would trip
-// `noImplicitAny`).
-const escapeHtml = (input: string): string =>
-  input.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] as string)
-
-const md = markdownIt({
-  html: true,
-  linkify: true,
-  typographer: true,
-  // Run fenced code blocks through highlight.js when a known language is
-  // requested. We return the full <pre><code> wrapper so the hljs theme CSS
-  // can match on `.hljs` (hljs needs the class on the root element to apply
-  // its token colors). For unknown languages we still wrap with the hljs
-  // class so the theme's base background/text colors apply, then fall back
-  // to a basic HTML escape. `mermaid` is intentionally NOT routed through
-  // hljs — it is consumed later by `renderMermaidBlocks`, which looks up
-  // blocks via `pre code.language-mermaid`.
-  highlight: (str, lang) => {
-    if (lang === 'mermaid') {
-      return `<pre class="hljs"><code class="hljs language-mermaid">${escapeHtml(str)}</code></pre>`
-    }
-    if (lang && hljs.getLanguage(lang)) {
-      try {
-        const result = hljs.highlight(str, { language: lang, ignoreIllegals: true })
-        return `<pre class="hljs"><code class="hljs language-${lang}">${result.value}</code></pre>`
-      } catch {
-        // Fall through to the escaped default below.
-      }
-    }
-    return `<pre class="hljs"><code class="hljs${lang ? ` language-${lang}` : ''}">${escapeHtml(str)}</code></pre>`
-  }
-})
-
-/**
- * GitHub-style slug for heading anchors. Keeps the existing in-document
- * anchor stable (same input → same id), preserves CJK characters, and
- * de-duplicates collisions by appending `-1`, `-2`, ... in document order.
- */
-function slugify(text: string): string {
-  // Strip markdown syntax roughly so the rendered text becomes the anchor
-  // base. We don't try to be perfect — markdown-it doesn't expose the
-  // plain-text rendering of inline tokens here without a full pass.
-  const stripped = text
-    .toLowerCase()
-    .replace(/[`*_~]/g, '')
-    .replace(/[^\p{L}\p{N}\s-]/gu, '')
-    .trim()
-    .replace(/\s+/g, '-')
-  return stripped || 'section'
-}
-
-const usedSlugs = new Set<string>()
-function uniqueSlug(text: string): string {
-  const base = slugify(text)
-  if (!usedSlugs.has(base)) {
-    usedSlugs.add(base)
-    return base
-  }
-  let n = 1
-  while (usedSlugs.has(`${base}-${n}`)) n += 1
-  const out = `${base}-${n}`
-  usedSlugs.add(out)
-  return out
-}
-
-// Override heading_open to emit a stable `id` on every <hN>. The matching
-// inline tokens follow and contain the heading text; we resolve the slug
-// from those. Token stream is walked forward from `idx` to find the next
-// `inline` token belonging to this heading.
-const defaultHeadingOpen = md.renderer.rules.heading_open
-  ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
-md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
-  const openToken = tokens[idx]
-  const inlineToken = tokens[idx + 1]
-  const text = inlineToken && inlineToken.type === 'inline'
-    ? inlineToken.content
-    : ''
-  const id = uniqueSlug(text)
-  // Splice the id onto the opening tag so DOMPurify keeps it (id is in
-  // ADD_ATTR already).
-  openToken.attrJoin('id', id)
-  return defaultHeadingOpen(tokens, idx, options, env, self)
-}
-
-/** Reset slug collision tracker at the start of each render. */
-function resetHeadingSlugState(): void {
-  usedSlugs.clear()
-}
-
-const ADMONITION_TYPES = ['tip', 'warning', 'danger', 'info', 'details']
-
-for (const name of ADMONITION_TYPES) {
-  md.use(markdownItContainer, name, {
-    render(tokens, idx) {
-      const token = tokens[idx]
-      const title = token.info.trim().slice(name.length).trim() || name.toUpperCase()
-
-      if (token.nesting === 1) {
-        return `<div class="admonition admonition-${name}"><p class="admonition-title">${md.utils.escapeHtml(title)}</p>\n`
-      }
-      return '</div>\n'
-    }
-  })
-}
-
 mermaid.initialize({
   startOnLoad: false,
   securityLevel: 'strict',
@@ -135,9 +28,9 @@ mermaid.initialize({
 
 const SVG_MAX_SIZE = 1024 * 1024 // 1 MiB
 
-function sanitizeHtml(html: string): string {
-  const purifier = DOMPurify(window)
-  return purifier.sanitize(html, {
+function sanitizeHtml(html: string): DocumentFragment {
+  return DOMPurify.sanitize(html, {
+    RETURN_DOM_FRAGMENT: true,
     ADD_TAGS: [
       'svg',
       'g',
@@ -199,8 +92,9 @@ function sanitizeHtml(html: string): string {
       'stroke-opacity',
       'dy'
     ],
+    // Keep '-' last in both classes so the slash in images/foo.png is a delimiter.
     ALLOWED_URI_REGEXP:
-      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|cid|xmpp|xxx|data):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
+      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|cid|xmpp|xxx|data):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
     // Mark SVG `d` (path data) as URI-safe so DOMPurify does not reject it
     // through the URL regex. Without this, mermaid/flowchart edge paths lose
     // their `d` attribute during sanitize and the connectors disappear.
@@ -227,9 +121,10 @@ function resolveImagePath(src: string, baseRef?: FileRef): string | null {
   return baseRef.type === 'ssh' || isAbsoluteUnix ? '/' + resolved.join('/') : resolved.join('/')
 }
 
-async function renderMermaidBlocks(container: HTMLElement): Promise<void> {
+async function renderMermaidBlocks(container: HTMLElement, signal: AbortSignal): Promise<void> {
   const blocks = container.querySelectorAll('pre code.language-mermaid')
   for (let i = 0; i < blocks.length; i++) {
+    if (signal.aborted) return
     const block = blocks[i]
     const code = block.textContent || ''
     const id = `mermaid-${Date.now()}-${i}`
@@ -256,68 +151,81 @@ async function renderMermaidBlocks(container: HTMLElement): Promise<void> {
   }
 }
 
-async function inlineSvgImages(container: HTMLElement, baseRef?: FileRef): Promise<void> {
-  if (!baseRef) return
+// Keep file IPC out of the rendering loop. A manual can refer to hundreds of
+// SFTP images. Observe only placeholders and discard queued work on fast scroll.
+function previewImages(root: HTMLElement, signal: AbortSignal, baseRef?: FileRef) {
+  const refs = new WeakMap<HTMLImageElement, FileRef>()
+  const pending = new Set<HTMLImageElement>()
+  let running = 0
 
-  const images = container.querySelectorAll('img')
-  for (const img of images) {
-    const src = img.getAttribute('src')
-    if (!src) continue
-    if (!src.toLowerCase().endsWith('.svg')) continue
-
-    const svgPath = resolveImagePath(src, baseRef)
-    if (!svgPath) continue
-
+  async function load(img: HTMLImageElement, ref: FileRef): Promise<void> {
     try {
-      const svgContent = await fileSystemClient.readFile({
-        ...baseRef,
-        path: svgPath,
-        name: svgPath.split(/[/\\]/).pop() || svgPath,
-        id: `${baseRef.rootId}:${svgPath}`,
-        isDirectory: false
-      })
-
-      if (svgContent.length > SVG_MAX_SIZE) {
-        console.warn(`SVG file too large: ${src}`)
-        continue
-      }
-
-      const wrapper = document.createElement('span')
-      wrapper.innerHTML = svgContent
-      const svgElement = wrapper.querySelector('svg')
-      if (svgElement) {
-        svgElement.setAttribute('class', 'max-w-full h-auto')
-        img.parentNode?.replaceChild(svgElement, img)
+      if (ref.path.toLowerCase().endsWith('.svg')) {
+        const source = await fileSystemClient.readFile(ref)
+        if (signal.aborted || source.length > SVG_MAX_SIZE) return
+        const svg = sanitizeHtml(source).querySelector('svg')
+        if (svg) {
+          svg.setAttribute('class', 'max-w-full h-auto')
+          img.replaceWith(svg)
+        }
+      } else {
+        const url = await fileSystemClient.readFileAsDataUrl(ref)
+        if (signal.aborted) return
+        img.decoding = 'async'
+        img.src = url
+        await img.decode()
       }
     } catch (err) {
-      console.error(`Failed to load SVG ${src}:`, err)
+      if (!signal.aborted) console.error('Failed to load image', ref.path, err)
+    } finally {
+      img.classList.remove('pending-image')
     }
   }
-}
 
-async function inlineRasterImages(container: HTMLElement, baseRef?: FileRef): Promise<void> {
-  if (!baseRef) return
-
-  const images = container.querySelectorAll('img')
-  for (const img of images) {
-    const src = img.getAttribute('src')
-    if (!src) continue
-    if (src.toLowerCase().endsWith('.svg')) continue
-
-    const imagePath = resolveImagePath(src, baseRef)
-    if (!imagePath) continue
-
-    try {
-      const dataUrl = await fileSystemClient.readFileAsDataUrl({
-        ...baseRef,
-        path: imagePath,
-        name: imagePath.split(/[/\\]/).pop() || imagePath,
-        id: `${baseRef.rootId}:${imagePath}`,
-        isDirectory: false
+  function drain(): void {
+    while (!signal.aborted && running < 4 && pending.size) {
+      const img = pending.values().next().value!
+      pending.delete(img)
+      observer.unobserve(img)
+      const ref = refs.get(img)
+      if (!ref || !img.isConnected) continue
+      running++
+      void load(img, ref).finally(() => {
+        running--
+        drain()
       })
-      img.setAttribute('src', dataUrl)
-    } catch (err) {
-      console.error(`Failed to load image ${src}:`, err)
+    }
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const img = entry.target as HTMLImageElement
+      if (entry.isIntersecting) pending.add(img)
+      else pending.delete(img)
+    }
+    drain()
+  }, { root, rootMargin: '1000px 0px' })
+
+  signal.addEventListener('abort', () => {
+    observer.disconnect()
+    pending.clear()
+  }, { once: true })
+
+  return (fragment: DocumentFragment): void => {
+    if (!baseRef) return
+    for (const img of fragment.querySelectorAll('img')) {
+      const src = img.getAttribute('src')
+      const path = src && resolveImagePath(src, baseRef)
+      if (!path) continue
+      refs.set(img, {
+        ...baseRef, path, name: path.split(/[/\\]/).pop() || path,
+        id: baseRef.rootId + ':' + path, isDirectory: false
+      })
+      // Remove the relative URL before attaching to avoid a request relative
+      // to the application's own file:// URL.
+      img.removeAttribute('src')
+      img.classList.add('pending-image')
+      observer.observe(img)
     }
   }
 }
@@ -347,29 +255,38 @@ export function MarkdownPreview({ content, baseRef, onFindController }: Markdown
     const container = containerRef.current
     if (!container) return
 
-    let cancelled = false
+    const task = new AbortController()
+    const { signal } = task
+    const observeImages = previewImages(container, signal, baseRef)
 
     const render = async (): Promise<void> => {
-      // Slug uniqueness is per-render; reset before each pass so the same
-      // document re-rendered with the same content gets the same ids.
-      resetHeadingSlugState()
-      const rawHtml = md.render(content)
-      const temp = document.createElement('div')
-      temp.innerHTML = rawHtml
-
-      await renderMermaidBlocks(temp)
-      if (cancelled) return
-
-      await inlineSvgImages(temp, baseRef)
-      if (cancelled) return
-
-      await inlineRasterImages(temp, baseRef)
-      if (cancelled) return
-
-      const sanitized = sanitizeHtml(temp.innerHTML)
-      if (cancelled) return
-
-      container.innerHTML = sanitized
+      container.replaceChildren()
+      container.setAttribute('aria-busy', 'true')
+      const batches = await markdownTask(content, false, signal)
+      let started = performance.now()
+      for (let html of batches) {
+        if (signal.aborted) return
+        if (html.includes('language-mermaid')) {
+          const temp = document.createElement('div')
+          temp.innerHTML = html
+          await renderMermaidBlocks(temp, signal)
+          if (signal.aborted) return
+          html = temp.innerHTML
+        }
+        const fragment = sanitizeHtml(html)
+        filterContentsLists(fragment, container.lastElementChild)
+        observeImages(fragment)
+        const nodes = fragment.querySelectorAll<HTMLElement>('[data-heading-line]')
+        container.append(fragment)
+        container.dispatchEvent(new CustomEvent('preview-batch', { detail: nodes }))
+        if (performance.now() - started >= 10) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          started = performance.now()
+        }
+      }
+      if (signal.aborted) return
+      container.removeAttribute('aria-busy')
+      container.dispatchEvent(new Event('preview-ready', { bubbles: true }))
 
       // After a fresh render, re-publish the FindController so it captures
       // the new container, and re-apply the active query so highlights
@@ -557,10 +474,15 @@ export function MarkdownPreview({ content, baseRef, onFindController }: Markdown
       callback(controller)
     }
 
-    void render()
+    void render().catch((error) => {
+      if (signal.aborted) return
+      console.error('Failed to render Markdown', error)
+      container.removeAttribute('aria-busy')
+      container.textContent = 'Preview failed. Switch to Source to view the document.'
+    })
 
     return () => {
-      cancelled = true
+      task.abort()
     }
   }, [content, baseRef])
 
@@ -578,23 +500,15 @@ export function MarkdownPreview({ content, baseRef, onFindController }: Markdown
     const container = containerRef.current
     if (!container) return
 
-    const handleClick = (event: MouseEvent): void => {
-      const target = event.target
-      if (!(target instanceof Element)) return
-      const anchor = target.closest('a')
-      if (!(anchor instanceof HTMLAnchorElement)) return
-
-      const href = anchor.getAttribute('href') ?? ''
-      // Only intercept in-page hash links; leave external links to the
-      // browser (we may add an open-in-new-tab affordance later).
-      if (!href.startsWith('#') || href.length < 2) return
-
-      const id = decodeURIComponent(href.slice(1))
-      const heading = container.querySelector(`#${CSS.escape(id)}`)
-      if (!(heading instanceof HTMLElement)) return
-
-      event.preventDefault()
-      // Offset 16px mirrors `App.handleHeadingClick` for the right-side
+    let pendingId: string | undefined
+    const cancel = (): void => { pendingId = undefined }
+    const jump = (id: string): void => {
+      const heading = container.querySelector('#' + CSS.escape(id))
+      if (!(heading instanceof HTMLElement)) {
+        if (container.hasAttribute('aria-busy')) pendingId = id
+        return
+      }
+      // Offset 16px matches the jump in TocPanel for the right-side
       // outline, so the two entry points land the heading at the same
       // visual position.
       const containerRect = container.getBoundingClientRect()
@@ -610,8 +524,39 @@ export function MarkdownPreview({ content, baseRef, onFindController }: Markdown
       }
     }
 
+    const ready = (): void => {
+      if (pendingId) jump(pendingId)
+      cancel()
+    }
+    const handleClick = (event: MouseEvent): void => {
+      if (!(event.target instanceof Element)) return
+      const href = event.target.closest('a')?.getAttribute('href') ?? ''
+      if (!href.startsWith('#') || href.length < 2) return
+      let id: string
+      try {
+        id = decodeURIComponent(href.slice(1))
+      } catch {
+        return
+      }
+      event.preventDefault()
+      container.dispatchEvent(new Event('outline-jump', { bubbles: true }))
+      jump(id)
+    }
+
     container.addEventListener('click', handleClick)
-    return () => container.removeEventListener('click', handleClick)
+    container.addEventListener('preview-ready', ready)
+    container.addEventListener('outline-jump', cancel)
+    container.addEventListener('wheel', cancel, { passive: true })
+    container.addEventListener('keydown', cancel)
+    container.addEventListener('pointerdown', cancel)
+    return () => {
+      container.removeEventListener('click', handleClick)
+      container.removeEventListener('preview-ready', ready)
+      container.removeEventListener('outline-jump', cancel)
+      container.removeEventListener('wheel', cancel)
+      container.removeEventListener('keydown', cancel)
+      container.removeEventListener('pointerdown', cancel)
+    }
   }, [])
 
   return (
