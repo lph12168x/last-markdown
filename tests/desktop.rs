@@ -287,3 +287,60 @@ fn desktop_rich_editing_and_dark_ssh_dialog() {
     d.screenshot("snap-login-narrow-dark.json-dialog.png");
     assert_eq!(fs::read_to_string(d.file("sample.md")).unwrap(), input);
 }
+
+#[test]
+#[ignore = "requires an interactive display or Xvfb"]
+fn desktop_reading_palettes_color_document_and_sidebar() {
+    let d = Desktop::new();
+    fs::write(
+        d.file("palette.md"),
+        "# 1. Sample\n\nText with **emphasis** and `code`.\n",
+    )
+    .unwrap();
+    for (name, paper, side) in [
+        ("classic", 0xffffff, 0xf6f8fc),
+        ("paper", 0xfff6e4, 0xf6ebd4),
+        ("celadon", 0xedf8f2, 0xe1f1eb),
+        ("mist", 0xf7f3ff, 0xeee9f9),
+        ("classic-dark", 0x191d25, 0x151921),
+        ("charcoal-dark", 0x131313, 0x0d0d0d),
+        ("pine-dark", 0x12241f, 0x0c1c18),
+        ("indigo-dark", 0x1b1c36, 0x14162d),
+    ] {
+        let report = format!("snap-palette-{name}");
+        d.launch(&report, &["palette.md"]);
+        let img = image::open(d.file(&format!("{report}.json-dialog.png")))
+            .unwrap()
+            .into_rgb8();
+        for (fraction, expected) in [(0.5, paper), (0.94, side)] {
+            let x = (img.width() as f32 * fraction) as u32;
+            let [r, g, b] = img.get_pixel(x, img.height() * 3 / 4).0;
+            assert_eq!(
+                u32::from_be_bytes([0, r, g, b]),
+                expected,
+                "palette {name} at {fraction}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive display or Xvfb"]
+fn desktop_automatic_theme_and_single_vs_batch_tabs() {
+    let d = Desktop::new();
+    for file in ["first.md", "second.md"] {
+        fs::write(d.file(file), "# 1. Test\n\nRead me").unwrap();
+    }
+    let single = d.launch("snap-settings-follow-system-narrow", &["first.md"]);
+    assert_eq!(single["preview_tab"], true);
+    assert_eq!(single["follows_system"], true);
+    assert_eq!(
+        single["dark"],
+        single["system_dark"].as_bool().unwrap_or(false)
+    );
+    d.screenshot("snap-settings-follow-system-narrow.json-dialog.png");
+    let multiple = d.launch("snap-palette-paper", &["first.md", "second.md"]);
+    assert_eq!(multiple["preview_tab"], false);
+    assert_eq!(multiple["follows_system"], false);
+    assert_eq!(multiple["dark"], false);
+}

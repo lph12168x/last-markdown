@@ -11,6 +11,7 @@ struct Work {
     source: String,
     lang: String,
     dark: bool,
+    background: Option<Color32>,
     slot: ResultSlot,
     ctx: Context,
 }
@@ -27,7 +28,10 @@ impl Default for Cache {
                 if Arc::strong_count(&req.slot) == 1 {
                     continue;
                 }
-                let job = code_job(&req.source, &req.lang, req.dark);
+                let mut job = code_job(&req.source, &req.lang, req.dark);
+                if let Some(bg) = req.background {
+                    tune_contrast(&mut job, bg, req.dark);
+                }
                 if job.text == req.source {
                     let _ = req.slot.set(job);
                 }
@@ -46,7 +50,9 @@ impl Cache {
         if lang.is_empty() || src.len() > 32 * 1024 || src.lines().take(513).count() > 512 {
             return None;
         }
-        let key = eframe::egui::Id::new((lang, dark, src));
+        let palette = crate::design::active_palette(ctx, dark);
+        let background = (palette.id != "classic").then_some(palette.colors.well);
+        let key = eframe::egui::Id::new((lang, dark, background, src));
         if let Some(pos) = self.slots.iter().position(|(id, _)| *id == key) {
             let slot = self.slots.remove(pos).unwrap();
             let job = slot.1.get().cloned();
@@ -59,6 +65,7 @@ impl Cache {
             source: src.into(),
             lang: lang.into(),
             dark,
+            background,
             slot: slot.clone(),
             ctx: ctx.clone(),
         };
@@ -71,6 +78,27 @@ impl Cache {
         None
     }
 }
+// Run once per highlighted block on the existing worker. Keep the syntax
+// hue, moving only low-contrast tokens toward black or white.
+fn tune_contrast(job: &mut LayoutJob, bg: Color32, dark: bool) {
+    let light = |color: Color32| {
+        let c = eframe::egui::Rgba::from(color);
+        0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05
+    };
+    let backdrop = light(bg);
+    let target = if dark { Color32::WHITE } else { Color32::BLACK };
+    for section in &mut job.sections {
+        let original = section.format.color;
+        for step in 1..=10 {
+            let fg = light(section.format.color);
+            if fg.max(backdrop) >= 4.5 * fg.min(backdrop) {
+                break;
+            }
+            section.format.color = original.lerp_to_gamma(target, step as f32 / 10.);
+        }
+    }
+}
+
 static SYNTAX: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
 static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
 fn code_job(src: &str, lang: &str, dark: bool) -> LayoutJob {

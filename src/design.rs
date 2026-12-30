@@ -1,7 +1,8 @@
 //! Shared visual language for the desktop shell and document.
+use crate::settings::Settings;
 use eframe::egui::{text::LayoutJob, *};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub struct Colors {
     pub paper: Color32,
     pub side: Color32,
@@ -21,11 +22,11 @@ pub struct Colors {
     pub red: Color32,
     pub button: Color32,
 }
-fn c(rgb: u32) -> Color32 {
+const fn c(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 impl Colors {
-    pub fn new(dark: bool) -> Self {
+    const fn new(dark: bool) -> Self {
         if dark {
             Self {
                 paper: c(0x191d25),
@@ -69,8 +70,212 @@ impl Colors {
         }
     }
 }
+// IDs are persisted. A renamed display label must not change the saved choice.
+pub(crate) struct Palette {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub colors: Colors,
+}
+
+const LIGHT: [Palette; 4] = [
+    Palette {
+        id: "classic",
+        name: "经典",
+        colors: Colors::new(false),
+    },
+    Palette {
+        id: "paper",
+        name: "暖纸",
+        colors: Colors {
+            paper: c(0xfff6e4),
+            side: c(0xf6ebd4),
+            well: c(0xf4e6ce),
+            border: c(0xdfcbae),
+            ink: c(0x392819),
+            text: c(0x513c2b),
+            muted: c(0x79634e),
+            accent: c(0x9e451f),
+            selected: c(0xf6dfbe),
+            hover: c(0xf6e8cf),
+            green: c(0x346452),
+            mint: c(0xddebdc),
+            purple: c(0x834c85),
+            lilac: c(0xf3dfe2),
+            gold: c(0x905610),
+            red: c(0xac3033),
+            button: c(0xa34720),
+        },
+    },
+    Palette {
+        id: "celadon",
+        name: "青瓷",
+        colors: Colors {
+            paper: c(0xedf8f2),
+            side: c(0xe1f1eb),
+            well: c(0xdceee7),
+            border: c(0xbedbd0),
+            ink: c(0x153631),
+            text: c(0x2d4b46),
+            muted: c(0x4e6e67),
+            accent: c(0x00695e),
+            selected: c(0xc8e9df),
+            hover: c(0xd7eee6),
+            green: c(0x236544),
+            mint: c(0xd3ebd9),
+            purple: c(0x605895),
+            lilac: c(0xe2e5f8),
+            gold: c(0x8b5a15),
+            red: c(0xae3d48),
+            button: c(0x08756b),
+        },
+    },
+    Palette {
+        id: "mist",
+        name: "雾紫",
+        colors: Colors {
+            paper: c(0xf7f3ff),
+            side: c(0xeee9f9),
+            well: c(0xebe4f6),
+            border: c(0xd8cfea),
+            ink: c(0x2e2245),
+            text: c(0x463960),
+            muted: c(0x6b5f82),
+            accent: c(0x6642a9),
+            selected: c(0xe7dbfa),
+            hover: c(0xeee5fa),
+            green: c(0x206657),
+            mint: c(0xd6ede7),
+            purple: c(0x85418c),
+            lilac: c(0xf3dcf0),
+            gold: c(0x905919),
+            red: c(0xb2335a),
+            button: c(0x704aba),
+        },
+    },
+];
+const DARK: [Palette; 4] = [
+    Palette {
+        id: "classic",
+        name: "经典",
+        colors: Colors::new(true),
+    },
+    Palette {
+        id: "charcoal",
+        name: "炭黑",
+        colors: Colors {
+            paper: c(0x131313),
+            side: c(0x0d0d0d),
+            well: c(0x202020),
+            border: c(0x373737),
+            ink: c(0xf6f3ee),
+            text: c(0xd7d4cf),
+            muted: c(0xa7a49f),
+            accent: c(0xf4bb76),
+            selected: c(0x443322),
+            hover: c(0x292722),
+            green: c(0x75d5b1),
+            mint: c(0x193830),
+            purple: c(0xd0b1ee),
+            lilac: c(0x352a43),
+            gold: c(0xf7c672),
+            red: c(0xff9191),
+            button: c(0x91541f),
+        },
+    },
+    Palette {
+        id: "pine",
+        name: "松林",
+        colors: Colors {
+            paper: c(0x12241f),
+            side: c(0x0c1c18),
+            well: c(0x1b332c),
+            border: c(0x2c4a40),
+            ink: c(0xe5f6ed),
+            text: c(0xbed9cc),
+            muted: c(0x90b1a5),
+            accent: c(0x75dfb2),
+            selected: c(0x22493b),
+            hover: c(0x1d3b32),
+            green: c(0x9ada96),
+            mint: c(0x273e29),
+            purple: c(0xb9b0eb),
+            lilac: c(0x332f4b),
+            gold: c(0xeac17e),
+            red: c(0xff9895),
+            button: c(0x187151),
+        },
+    },
+    Palette {
+        id: "indigo",
+        name: "靛夜",
+        colors: Colors {
+            paper: c(0x1b1c36),
+            side: c(0x14162d),
+            well: c(0x252745),
+            border: c(0x383c60),
+            ink: c(0xf3f1ff),
+            text: c(0xd2d2ef),
+            muted: c(0xa1a5ce),
+            accent: c(0xb9adff),
+            selected: c(0x373564),
+            hover: c(0x2c2d51),
+            green: c(0x77ddcb),
+            mint: c(0x1c3f47),
+            purple: c(0xe4a1ed),
+            lilac: c(0x482e5a),
+            gold: c(0xf9c17e),
+            red: c(0xff97b7),
+            button: c(0x6e53c3),
+        },
+    },
+];
+
+pub(crate) fn palettes(dark: bool) -> &'static [Palette] {
+    if dark {
+        &DARK
+    } else {
+        &LIGHT
+    }
+}
+
+pub(crate) fn selected_palette(cfg: &Settings, dark: bool) -> &'static Palette {
+    let id = if dark {
+        &cfg.dark_palette
+    } else {
+        &cfg.light_palette
+    };
+    let options = palettes(dark);
+    options.iter().find(|p| p.id == id).unwrap_or(&options[0])
+}
+
+// Called on the UI thread at startup and on an explicit choice. Use separate
+// entries because egui can finish painting the old mode during a mode switch.
+pub(crate) fn apply_theme(ctx: &Context, cfg: &Settings) {
+    for (dark, theme) in [(false, Theme::Light), (true, Theme::Dark)] {
+        let palette = selected_palette(cfg, dark);
+        ctx.data_mut(|d| d.insert_temp(Id::new(("palette", dark)), palette));
+        ctx.style_mut_of(theme, |style| apply_visuals(&mut style.visuals, palette));
+    }
+    let manual = if cfg.dark { Theme::Dark } else { Theme::Light };
+    ctx.options_mut(|options| {
+        options.fallback_theme = manual;
+        options.theme_preference = if cfg.manual_theme {
+            manual.into()
+        } else {
+            ThemePreference::System
+        };
+    });
+    ctx.request_repaint();
+}
+
+// Widget rendering uses the selection for this pass, or the built-in classic
+// palette for an isolated UI without application settings.
+pub(crate) fn active_palette(ctx: &Context, dark: bool) -> &'static Palette {
+    ctx.data(|d| d.get_temp(Id::new(("palette", dark))))
+        .unwrap_or_else(|| &palettes(dark)[0])
+}
 pub fn colors(ui: &Ui) -> Colors {
-    Colors::new(ui.visuals().dark_mode)
+    active_palette(ui.ctx(), ui.visuals().dark_mode).colors
 }
 fn face() -> FontFamily {
     FontFamily::Name("Display".into())
@@ -141,7 +346,7 @@ pub fn setup(ctx: &Context, fonts: &mut FontDefinitions) {
     ctx.data_mut(|d| d.insert_temp(Id::new("has-display"), true));
     for theme in [Theme::Dark, Theme::Light] {
         ctx.style_mut_of(theme, |style| {
-            let p = Colors::new(theme == Theme::Dark);
+            let p = &palettes(theme == Theme::Dark)[0];
             style
                 .text_styles
                 .insert(TextStyle::Body, FontId::proportional(14.));
@@ -163,42 +368,49 @@ pub fn setup(ctx: &Context, fonts: &mut FontDefinitions) {
             style.spacing.scroll.bar_width = 9.;
             style.spacing.scroll.bar_outer_margin = 2.;
             style.animation_time = 0.12;
-            let v = &mut style.visuals;
-            v.panel_fill = p.paper;
-            v.window_fill = p.paper;
-            v.faint_bg_color = p.side;
-            v.window_corner_radius = CornerRadius::same(14);
-            v.menu_corner_radius = CornerRadius::same(10);
-            v.window_stroke = Stroke::new(1.0_f32, p.border);
-            v.code_bg_color = p.well;
-            v.extreme_bg_color = p.side;
-            v.hyperlink_color = p.accent;
-            v.error_fg_color = p.red;
-            v.warn_fg_color = p.gold;
-            v.selection.bg_fill = if theme == Theme::Dark {
-                c(0x2b4c80)
-            } else {
-                c(0xc9deff)
-            };
-            v.selection.stroke = Stroke::new(1.0_f32, p.accent);
-            let w = &mut v.widgets;
-            for (item, bg, fg, line) in [
-                (&mut w.noninteractive, p.side, p.text, p.border),
-                (&mut w.inactive, p.well, p.text, p.border),
-                (&mut w.hovered, p.hover, p.ink, p.muted),
-                (&mut w.active, p.selected, p.accent, p.accent),
-                (&mut w.open, p.selected, p.accent, p.border),
-            ] {
-                item.bg_fill = bg;
-                item.weak_bg_fill = bg;
-                item.fg_stroke = Stroke::new(1.4_f32, fg);
-                item.bg_stroke = Stroke::new(1.0_f32, line);
-                item.corner_radius = CornerRadius::same(7);
-                item.expansion = 0.;
-            }
+            apply_visuals(&mut style.visuals, p);
         });
     }
 }
+
+fn apply_visuals(v: &mut Visuals, palette: &Palette) {
+    let p = palette.colors;
+    v.panel_fill = p.paper;
+    v.window_fill = p.paper;
+    v.faint_bg_color = p.side;
+    v.window_corner_radius = CornerRadius::same(14);
+    v.menu_corner_radius = CornerRadius::same(10);
+    v.window_stroke = Stroke::new(1.0_f32, p.border);
+    v.code_bg_color = p.well;
+    v.extreme_bg_color = p.side;
+    v.hyperlink_color = p.accent;
+    v.error_fg_color = p.red;
+    v.warn_fg_color = p.gold;
+    v.selection.bg_fill = if palette.id != "classic" {
+        p.selected.lerp_to_gamma(p.accent, 0.14)
+    } else if v.dark_mode {
+        c(0x2b4c80)
+    } else {
+        c(0xc9deff)
+    };
+    v.selection.stroke = Stroke::new(1.0_f32, p.accent);
+    let w = &mut v.widgets;
+    for (item, bg, fg, line) in [
+        (&mut w.noninteractive, p.side, p.text, p.border),
+        (&mut w.inactive, p.well, p.text, p.border),
+        (&mut w.hovered, p.hover, p.ink, p.muted),
+        (&mut w.active, p.selected, p.accent, p.accent),
+        (&mut w.open, p.selected, p.accent, p.border),
+    ] {
+        item.bg_fill = bg;
+        item.weak_bg_fill = bg;
+        item.fg_stroke = Stroke::new(1.4_f32, fg);
+        item.bg_stroke = Stroke::new(1.0_f32, line);
+        item.corner_radius = CornerRadius::same(7);
+        item.expansion = 0.;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
     Folder,
@@ -228,6 +440,7 @@ pub enum Icon {
     Image,
     File,
     Monitor,
+    Pin,
     Focus,
     Exit,
     Arrow,
@@ -509,6 +722,22 @@ pub fn glyph(p: &Painter, center: Pos2, side: f32, color: Color32, icon: Icon) {
             path(&[(12., 7.), (12., 13.)]);
             p.circle_filled(pt(12., 17.), 1.1 * k, color);
         }
+        Pin => {
+            path(&[
+                (6., 3.),
+                (18., 3.),
+                (16., 5.),
+                (16., 10.),
+                (20., 14.),
+                (20., 15.),
+                (4., 15.),
+                (4., 14.),
+                (8., 10.),
+                (8., 5.),
+                (6., 3.),
+            ]);
+            path(&[(12., 15.), (12., 22.)]);
+        }
         Check => path(&[(3., 12.), (9., 18.), (21., 5.)]),
 
         Files => {
@@ -521,7 +750,13 @@ pub fn glyph(p: &Painter, center: Pos2, side: f32, color: Color32, icon: Icon) {
 pub fn logo(p: &Painter, rect: Rect) {
     let u = rect.width() / 32.;
     let at = |x: f32, y: f32| rect.min + vec2(x, y) * u;
-    p.rect_filled(rect, 7. * u, c(0x2964e6));
+    let palette = active_palette(p.ctx(), p.ctx().style().visuals.dark_mode);
+    let fill = if palette.id == "classic" {
+        c(0x2964e6)
+    } else {
+        palette.colors.button
+    };
+    p.rect_filled(rect, 7. * u, fill);
     for (x, y, w, h) in [
         (10., 8., 7., 2.),
         (12., 9., 3.2, 14.),
@@ -535,11 +770,38 @@ pub fn logo(p: &Painter, rect: Rect) {
         );
     }
 }
+// egui counts clicks window-wide. Only consecutive clicks on the same
+// document in the same control should keep a preview open.
+pub(crate) fn file_double_click(r: &Response, file: &str) -> bool {
+    let key = Id::new("previous-file-click");
+    let target = r.id.with(file);
+    let now = r.ctx.input(|i| i.time);
+    let delay = r.ctx.options(|o| o.input_options.max_double_click_delay);
+    r.ctx.data_mut(|data| {
+        let previous = data.get_temp::<(Id, f64)>(key);
+        data.insert_temp(key, (target, now));
+        previous.is_some_and(|(id, when)| id == target && now - when < delay)
+    })
+}
+
 pub fn fit(ui: &Ui, rect: Rect, name: &str, font: FontId, color: Color32) {
+    fit_label(ui, rect, name, font, color, false)
+}
+pub(crate) fn fit_label(
+    ui: &Ui,
+    rect: Rect,
+    name: &str,
+    font: FontId,
+    color: Color32,
+    italics: bool,
+) {
     if rect.width() < 6. || !ui.is_rect_visible(rect) {
         return;
     }
     let mut job = LayoutJob::simple(name.into(), font, color, rect.width());
+    if let Some(section) = job.sections.first_mut() {
+        section.format.italics = italics;
+    }
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     let g = ui.fonts(|f| f.layout_job(job));
@@ -647,7 +909,7 @@ pub fn section(ui: &mut Ui, icon: Icon, name: &str, count: usize) {
     }
 }
 pub fn modal(ctx: &Context, id: &str) -> Modal {
-    let p = Colors::new(ctx.style().visuals.dark_mode);
+    let p = active_palette(ctx, ctx.style().visuals.dark_mode).colors;
     Modal::new(Id::new(id))
         .backdrop_color(Color32::from_black_alpha(
             if ctx.style().visuals.dark_mode {

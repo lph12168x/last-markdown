@@ -34,6 +34,8 @@ pub struct Tab {
     pub offsets: [f32; 3],
     pub current: usize,
     pub restore: Option<f32>,
+    // File preview lifetime is independent of Preview / Edit / Source mode.
+    pub preview_tab: bool,
     pub modified: bool,
     pub readonly: bool,
     pub saving: bool,
@@ -124,6 +126,7 @@ impl Tab {
             doc,
             stamp,
             readonly: false,
+            preview_tab: false,
             modified: false,
             saving: false,
             external: false,
@@ -308,6 +311,7 @@ impl Tab {
         }
     }
     pub fn restore_from(&mut self, previous: &Self) {
+        self.preview_tab = previous.preview_tab;
         self.mode = previous.mode;
         self.continuous = previous.continuous;
         self.offsets = previous.offsets;
@@ -1159,7 +1163,7 @@ impl Tab {
                 width.to_bits(),
                 rich,
                 diff,
-                ui.visuals().dark_mode,
+                p,
                 ui.ctx().pixels_per_point().to_bits(),
                 find.map(|(re, index)| (re.as_str(), index)),
             )
@@ -1352,11 +1356,15 @@ fn paint(
     let (query, matches, active, reveal) = search;
     let width = ui.available_width();
     let dark = ui.visuals().dark_mode;
+    let palette = active_palette(ui.ctx(), dark);
+    let classic = palette.id == "classic";
     let fg = ui.visuals().text_color();
     let accent = ui.visuals().hyperlink_color;
     let muted = ui.visuals().faint_bg_color;
     let hit = !query.is_empty() && b.text.to_lowercase().contains(query);
-    let highlight = if dark {
+    let highlight = if !classic {
+        palette.colors.selected
+    } else if dark {
         Color32::from_rgb(105, 75, 8)
     } else {
         Color32::from_rgb(255, 231, 141)
@@ -1378,13 +1386,15 @@ fn paint(
         }
         Kind::Code(s) if s == "mermaid" => media.paint(ui, file, Some(&b.text), width),
         Kind::Code(lang) => {
-            let bg = if dark {
+            let bg = if !classic {
+                ui.visuals().code_bg_color
+            } else if dark {
                 Color32::from_rgb(43, 48, 59)
             } else {
                 Color32::from_rgb(239, 241, 245)
             };
-            Frame::new()
-                .fill(if hit { highlight } else { bg })
+            let code = Frame::new()
+                .fill(if hit && classic { highlight } else { bg })
                 .inner_margin(10)
                 .corner_radius(5)
                 .show(ui, |ui| {
@@ -1395,6 +1405,14 @@ fn paint(
                         ui.add(Label::new(RichText::new(&b.text).monospace()).wrap());
                     }
                 });
+            if hit && !classic {
+                ui.painter().rect_stroke(
+                    code.response.rect,
+                    5.,
+                    Stroke::new(1.5_f32, accent),
+                    StrokeKind::Inside,
+                );
+            }
         }
         Kind::Row(cells, head) => {
             let cols = cells.len().max(1);
@@ -1457,15 +1475,21 @@ fn paint(
                     has_links = true;
                     accent
                 } else if heading.is_some() || run.style & 1 != 0 {
-                    colors(ui).ink
+                    palette.colors.ink
                 } else if code {
-                    if dark {
+                    if !classic {
+                        palette.colors.red
+                    } else if dark {
                         Color32::LIGHT_RED
                     } else {
                         Color32::from_rgb(177, 52, 79)
                     }
                 } else if b.quote {
-                    ui.visuals().weak_text_color()
+                    if classic {
+                        ui.visuals().weak_text_color()
+                    } else {
+                        palette.colors.muted
+                    }
                 } else {
                     fg
                 };
@@ -1503,7 +1527,7 @@ fn paint(
                     TextFormat::simple(FontId::proportional(size), fg),
                 )
             }
-            editor::highlight(&mut job, matches, active, dark);
+            editor::highlight(&mut job, matches, active, dark, palette);
             let label = Label::new(job).wrap();
             let mut link = None;
             let r = if has_links || reveal {

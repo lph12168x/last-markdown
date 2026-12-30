@@ -8,6 +8,69 @@ use crate::{
 };
 use eframe::egui::*;
 use std::collections::{HashMap, HashSet};
+
+const PALETTE_HEIGHT: f32 = 66.;
+
+fn palette_picker(ui: &mut Ui, cfg: &mut crate::settings::Settings) {
+    let dark = ui.ctx().theme() == Theme::Dark;
+    let selected = selected_palette(cfg, dark);
+    let options = palettes(dark);
+    let gap = 8.;
+    let width = (ui.available_width() + gap) / options.len() as f32 - gap;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for option in options {
+            let p = option.colors;
+            let active = selected.id == option.id;
+            let (r, response) = ui.allocate_exact_size(vec2(width, PALETTE_HEIGHT), Sense::click());
+            response.widget_info(|| {
+                WidgetInfo::selected(WidgetType::SelectableLabel, true, active, option.name)
+            });
+            let hot = response.hovered() || response.has_focus();
+            let painter = ui.painter();
+            let stroke = if active {
+                Stroke::new(2.0_f32, p.accent)
+            } else if hot {
+                Stroke::new(1.5_f32, p.accent)
+            } else {
+                Stroke::new(1.0_f32, p.border)
+            };
+            painter.rect(r, 9., p.paper, stroke, StrokeKind::Inside);
+            let origin = r.min + vec2(12., 8.);
+            painter.text(origin, Align2::LEFT_TOP, "Aa", strong(ui, 19.), p.ink);
+            let at = origin + vec2(32., 8.);
+            for (dy, length, color) in [(0., 25., p.accent), (6., 17., p.muted)] {
+                painter.rect_filled(
+                    Rect::from_min_size(at + vec2(0., dy), vec2(length, 2.5)),
+                    1.,
+                    color,
+                );
+            }
+            painter.text(
+                r.left_bottom() + vec2(12., -9.),
+                Align2::LEFT_BOTTOM,
+                option.name,
+                strong(ui, 13.),
+                p.text,
+            );
+            if active {
+                let pos = r.right_bottom() - vec2(17., 17.);
+                painter.circle_filled(pos, 8., p.accent);
+                glyph(painter, pos, 12., p.paper, Icon::Check);
+            }
+            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !active {
+                let id = if dark {
+                    &mut cfg.dark_palette
+                } else {
+                    &mut cfg.light_palette
+                };
+                option.id.clone_into(id);
+                apply_theme(ui.ctx(), cfg);
+            }
+        }
+    });
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     File,
@@ -253,7 +316,7 @@ impl App {
             self.tabs.iter().any(|t| {
                 within(&t.file, f)
                     && !(rename_open && t.id == file.id() && !t.dirty() && !t.saving && !t.readonly)
-            }) || self.loading.iter().any(|id| f.contains_id(id))
+            }) || self.loading.keys().any(|id| f.contains_id(id))
                 || self
                     .panels
                     .mutations
@@ -317,7 +380,7 @@ impl App {
                     a.list(parent, true);
                 }
                 if op == Action::File && navigation == (a.panels.ws.intent, a.navigation_epoch) {
-                    a.open(dest)
+                    a.open_pinned(dest)
                 }
             },
         );
@@ -552,8 +615,9 @@ impl App {
         } else {
             (ui.available_height() - 36.).max(32.)
         };
+        let tree = ("tree", root.id());
         let mut area = ScrollArea::vertical()
-            .id_salt(("tree", root.id()))
+            .id_salt(&tree)
             .max_height(height)
             .auto_shrink([false, false]);
         if let Some(idx) = self
@@ -564,8 +628,18 @@ impl App {
             .and_then(|id| rows.iter().position(|(f, _, _)| f.id() == *id))
         {
             let stride = 32. + ui.spacing().item_spacing.y;
-            let first_row = idx.saturating_sub((height / (2. * stride)).round() as usize);
-            area = area.vertical_scroll_offset(first_row as f32 * stride);
+            // Keep the row under the pointer between the two clicks of a
+            // double-click. Only scroll for a document outside this viewport.
+            let area_id = ui.make_persistent_id(Id::new(&tree));
+            let y = scroll_area::State::load(ui.ctx(), area_id)
+                .unwrap_or_default()
+                .offset
+                .y;
+            let top = idx as f32 * stride;
+            if top + 32. <= y || top >= y + height {
+                let first_row = idx.saturating_sub((height / (2. * stride)).round() as usize);
+                area = area.vertical_scroll_offset(first_row as f32 * stride);
+            }
             self.panels.reveal = None;
         }
         area.show_rows(ui, 32., rows.len(), |ui, range| {
@@ -606,7 +680,11 @@ impl App {
                     }
                     if r.clicked() {
                         if !dir {
-                            self.open(f.clone())
+                            if file_double_click(&r, &id) {
+                                self.open_pinned(f.clone())
+                            } else {
+                                self.open(f.clone())
+                            }
                         } else if expanded {
                             self.panels.flat = None;
                             self.panels.expanded.remove(&id);
@@ -716,7 +794,7 @@ impl App {
                 .tabs
                 .iter()
                 .any(|t| within(&t.file, &root) && (t.dirty() || t.saving))
-                || self.loading.iter().any(|x| root.contains_id(x))
+                || self.loading.keys().any(|x| root.contains_id(x))
                 || self
                     .panels
                     .mutations
@@ -982,16 +1060,24 @@ impl App {
                 ui.horizontal(|ui| {
                     label(ui, "外观主题");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        for (dark, name, icon) in
-                            [(true, "深色", Icon::Moon), (false, "浅色", Icon::Sun)]
-                        {
-                            if tool(ui, icon, name, self.cfg.dark == dark, "").clicked() {
-                                self.cfg.dark = dark;
-                                ctx.set_theme(if dark { Theme::Dark } else { Theme::Light });
+                        for (mode, name, icon) in [
+                            (Some(true), "深色", Icon::Moon),
+                            (Some(false), "浅色", Icon::Sun),
+                            (None, "跟随系统", Icon::Monitor),
+                        ] {
+                            let selected = self.cfg.manual_theme.then_some(self.cfg.dark) == mode;
+                            if tool(ui, icon, name, selected, "").clicked() && !selected {
+                                self.cfg.manual_theme = mode.is_some();
+                                if let Some(dark) = mode {
+                                    self.cfg.dark = dark;
+                                }
+                                apply_theme(ctx, &self.cfg);
+                                ctx.request_discard("refresh the settings palette");
                             }
                         }
                     });
                 });
+                palette_picker(ui, &mut self.cfg);
                 ui.add_space(6.);
                 ui.horizontal(|ui| {
                     label(ui, "正文字号");
@@ -1072,7 +1158,9 @@ impl App {
                 }
                 ScrollArea::vertical()
                     .id_salt(("history", kind))
-                    .max_height((ctx.screen_rect().height() - 430.).clamp(72., 220.))
+                    .max_height(
+                        (ctx.screen_rect().height() - 436. - PALETTE_HEIGHT).clamp(48., 220.),
+                    )
                     .show(ui, |ui| {
                         for (i, f) in items.iter().enumerate() {
                             ui.push_id((kind, i), |ui| {

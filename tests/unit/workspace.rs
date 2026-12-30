@@ -221,7 +221,7 @@ fn ssh_and_local_same_name_save_and_late_create() {
         twin.create(false).unwrap();
         file.create(false).unwrap();
         let mut a = app();
-        a.open(file.clone());
+        a.open_pinned(file.clone());
         a.finish_jobs();
         a.open(twin.clone());
         a.finish_jobs();

@@ -92,11 +92,11 @@ fn session_restart_restores_active_document_offsets_and_omits_diff() {
     let (dir, doc, mut a) = fixture();
     let b = doc.parent().child("another.md");
     std::fs::write(&b.path, "second").unwrap();
-    a.open(b.clone());
+    a.open_pinned(b.clone());
     a.finish_jobs();
     let c = doc.parent().child("third.md");
     std::fs::write(&c.path, "third\n").unwrap();
-    a.open(c.clone());
+    a.open_pinned(c.clone());
     a.finish_jobs();
     std::fs::write(&doc.path, "start\n".repeat(500)).unwrap();
     a.refresh_index(0, false);
@@ -127,6 +127,7 @@ fn session_restart_restores_active_document_offsets_and_omits_diff() {
             .collect::<Vec<_>>(),
         [doc.id(), b.id(), c.id()]
     );
+    assert!(restored.tabs.iter().all(|t| !t.preview_tab));
     assert_eq!(restored.tabs[restored.active].id, doc.id());
     assert_eq!(restored.tabs[restored.active].offsets, [39., 121., 17.]);
     assert_eq!(restored.tabs[restored.active].source_line, 320);
@@ -142,7 +143,7 @@ fn file_aliases_coalesce_while_loading_and_after_reopening() {
     assert_eq!(a.loading.len(), 1);
     a.finish_jobs();
     a.open_link(alias, Some("2-two".into()));
-    assert_eq!(a.tabs.len(), 2);
+    assert_eq!(a.tabs.len(), 1);
     let t = &a.tabs[a.active];
     assert_eq!(t.id, other.id());
     assert_eq!(t.current, t.doc.toc[1].block);

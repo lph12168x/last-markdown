@@ -26,5 +26,9 @@ strip = "debuginfo"
 [profile.dev]
 debug = 0
 
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+futures-lite = "2"
+
 [dev-dependencies]
 tempfile = "3"

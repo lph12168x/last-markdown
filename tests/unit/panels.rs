@@ -241,3 +241,66 @@ fn staged_and_unstaged_changes_are_distinct() {
     assert!(!rows[1].2);
     assert_eq!(rows[2].1, "dir/b.md");
 }
+
+#[test]
+fn tree_double_click_keeps_the_same_file_under_the_pointer() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = File::local(temp.path().to_string_lossy());
+    for i in 0..36 {
+        std::fs::write(&root.child(&format!("doc-{i:02}.md")).path, "test").unwrap();
+    }
+    let ctx = Context::default();
+    let mut app = App::new(ctx.clone(), Default::default(), vec![], None);
+    app.root(root.clone());
+    app.finish_jobs();
+    let draw = |a: &mut App, time: f64, events| {
+        ctx.run(
+            RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(340., 360.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    a.tree(ui, root.clone());
+                });
+            },
+        )
+    };
+    let out = draw(&mut app, 0., vec![]);
+    let pos = out
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            let Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            (text.galley.text() == "doc-07.md").then(|| text.pos + text.galley.size() * 0.5)
+        })
+        .unwrap();
+    for i in 0..2 {
+        let time = 1. + i as f64 * 0.12;
+        draw(&mut app, time, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            draw(
+                &mut app,
+                time + if pressed { 0.01 } else { 0.03 },
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        app.finish_jobs();
+        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(app.tabs[0].file.name(), "doc-07.md");
+        assert_eq!(app.tabs[0].preview_tab, i == 0);
+    }
+}

@@ -44,3 +44,45 @@ fn highlighter_does_not_modify_the_text_for_unknown_language_or_crlf() {
         }
     }
 }
+
+#[test]
+fn theme_changes_preserve_tokens_and_separate_cached_backgrounds() {
+    let text = "fn main() { println!(\"hello\"); } // note";
+    let ctx = Context::default();
+    let mut cache = Cache::default();
+    for dark in [true, false] {
+        for palette in crate::design::palettes(dark) {
+            let cfg = crate::settings::Settings {
+                manual_theme: true,
+                dark,
+                light_palette: palette.id.to_owned(),
+                dark_palette: palette.id.to_owned(),
+                ..Default::default()
+            };
+            crate::design::apply_theme(&ctx, &cfg);
+            cache.get(&ctx, text, "rs", dark);
+            let slot = cache.slots.back().unwrap().1.clone();
+            let start = std::time::Instant::now();
+            while slot.get().is_none() && start.elapsed().as_secs() < 10 {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            let job = cache.get(&ctx, text, "rs", dark).unwrap();
+            assert_eq!(job.text, text);
+            assert!(job.sections.len() > 1);
+            if palette.id == "classic" {
+                assert_eq!(job, code_job(text, "rs", dark));
+                continue;
+            }
+            let light = |v: Color32| {
+                let c = eframe::egui::Rgba::from(v);
+                0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05
+            };
+            let bg = light(palette.colors.well);
+            for s in &job.sections {
+                let fg = light(s.format.color);
+                assert!(fg.max(bg) / fg.min(bg) >= 4.5, "{}", palette.name);
+            }
+        }
+    }
+    assert_eq!(cache.slots.len(), 8);
+}

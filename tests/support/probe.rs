@@ -4,6 +4,23 @@ use eframe::egui::{Context, Event, ViewportCommand};
 use serde_json::json;
 use std::{fs, time::Instant};
 
+// Called before window creation, on isolated benchmark settings only.
+pub(crate) fn configure(report: &str, cfg: &mut crate::settings::Settings) {
+    cfg.manual_theme = !report.contains("follow-system");
+    cfg.dark = report.contains("dark");
+    if report.contains("wheel-1x") {
+        cfg.wheel_speed = 1.;
+    }
+    if let Some((_, name)) = report.rsplit_once("palette-") {
+        let id = name.split(['-', '.']).next().unwrap_or_default();
+        if cfg.dark {
+            id.clone_into(&mut cfg.dark_palette);
+        } else {
+            id.clone_into(&mut cfg.light_palette);
+        }
+    }
+}
+
 pub struct Probe {
     report: String,
     dialog: serde_json::Value,
@@ -67,6 +84,7 @@ impl Probe {
     }
     fn quick(&self) -> bool {
         self.report.contains("wheel")
+            || self.report.contains("snap-palette-")
             || self.report.contains("snap-picker")
             || self.report.contains("snap-settings")
             || self.report.contains("snap-rich")
@@ -306,7 +324,15 @@ impl Probe {
         self.frame += 1;
         if self.quick() && self.frame == 110 {
             self.finish_screenshots();
-            let result = json!({"rich":t.mode==crate::view::Mode::Edit && t.continuous,"dialog":self.dialog,"open_ms":self.open,"scroll_y":t.offsets[0],"empty":self.empty,"sections":t.doc.toc.len()});
+            let result = json!({
+                "rich":t.mode==crate::view::Mode::Edit && t.continuous,
+                "dialog":self.dialog,"open_ms":self.open,"scroll_y":t.offsets[0],
+                "empty":self.empty,"sections":t.doc.toc.len(),
+                "preview_tab": t.preview_tab,
+                "follows_system": ctx.options(|o| o.theme_preference == eframe::egui::ThemePreference::System),
+                "system_dark":ctx.system_theme().map(|t|t==eframe::egui::Theme::Dark),
+                "dark":ctx.style().visuals.dark_mode,
+            });
             let _ = fs::write(&self.report, result.to_string());
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }

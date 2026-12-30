@@ -1640,9 +1640,11 @@ dependencies = [
 name = "last-markdown"
 version = "2.0.0-alpha.1"
 dependencies = [
+ "ashpd",
  "base64 0.22.1",
  "dirs",
  "eframe",
+ "futures-lite",
  "image",
  "mermaid-rs-renderer",
  "percent-encoding",

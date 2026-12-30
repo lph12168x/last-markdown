@@ -369,7 +369,7 @@ impl App {
             update(&mut t.file);
         }
         let prefix = format!("{}/", s.uri());
-        self.loading.retain(|k| !k.starts_with(&prefix));
+        self.loading.retain(|k, _| !k.starts_with(&prefix));
         self.panels.entries.retain(|k, _| !k.starts_with(&prefix));
         self.panels.expanded.retain(|k| !k.starts_with(&prefix));
         self.panels
@@ -459,7 +459,7 @@ impl App {
         if self.cfg.active.starts_with(&prefix) {
             self.cfg.active.clear();
         }
-        self.loading.retain(|id| !id.starts_with(&prefix));
+        self.loading.retain(|id, _| !id.starts_with(&prefix));
         self.panels.drafts.retain(|id, _| !id.starts_with(&prefix));
         let remembered = std::mem::take(&mut self.cfg.connections);
         self.update_server(&s.without_secret());

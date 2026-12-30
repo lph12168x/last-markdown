@@ -46,9 +46,12 @@ fn explicitly_switching_directory_wins_over_pending_file_and_reopening_wins_agai
     a.finish_jobs();
     assert_eq!(a.tabs[a.active].id, old.id());
     assert_eq!(a.cfg.active_root.clone().unwrap(), other.id());
+    assert_eq!(a.tabs.len(), 1);
     a.open(new.clone());
+    a.finish_jobs();
     assert_eq!(a.tabs[a.active].id, new.id());
-    a.close(1, false);
+    assert_eq!(a.tabs.len(), 1);
+    a.close(a.active, false);
     a.open(new.clone());
     a.root(other);
     a.open(new.clone());

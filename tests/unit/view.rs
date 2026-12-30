@@ -620,3 +620,52 @@ fn erasing_outline_filter_reveals_current_chapter() {
         (String::new(), y, Some(target))
     );
 }
+
+#[test]
+fn changing_palette_refreshes_editor_colors_without_resetting_edits_or_scroll() {
+    for mode in [Mode::Source, Mode::Edit] {
+        let ctx = Context::default();
+        let mut t = Tab::new(File::local("sample.md"), "body text\n".repeat(240));
+        t.continuous = true;
+        t.switch(mode);
+        let mut media = Media::default();
+        let mut paint = |t: &mut Tab, name: &str| {
+            let cfg = crate::settings::Settings {
+                light_palette: name.into(),
+                ..Default::default()
+            };
+            apply_theme(&ctx, &cfg);
+            for _ in 0..3 {
+                let _ = ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(850., 560.))),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        CentralPanel::default().show(ctx, |ui| {
+                            t.body(ui, &mut media, 16.);
+                        });
+                    },
+                );
+            }
+            let (_, g) = t.layout_cache.as_ref().unwrap();
+            let rendered = g.job.sections[0].format.color;
+            assert_eq!(rendered, selected_palette(&cfg, cfg.dark).colors.text);
+            rendered
+        };
+        paint(&mut t, "classic");
+        let e = t.edit.as_mut().unwrap();
+        e.value.push_str("unsaved");
+        let id = e.id;
+        t.restore = Some(610.);
+        let before = paint(&mut t, "paper");
+        let y = t.offsets[mode as usize];
+        assert!(y > 0.);
+        let after = paint(&mut t, "celadon");
+        assert_ne!(before, after);
+        assert_eq!(y, t.offsets[mode as usize]);
+        let e = t.edit.as_ref().unwrap();
+        assert_eq!(e.id, id);
+        assert!(e.value.ends_with("unsaved") && t.dirty());
+    }
+}

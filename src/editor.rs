@@ -63,7 +63,13 @@ pub(super) fn marks(text: &str) -> Vec<u16> {
     styles
 }
 
-pub(super) fn highlight(job: &mut LayoutJob, ranges: &[Range<usize>], active: usize, dark: bool) {
+pub(super) fn highlight(
+    job: &mut LayoutJob,
+    ranges: &[Range<usize>],
+    active: usize,
+    dark: bool,
+    palette: &Palette,
+) {
     if ranges.is_empty() {
         return;
     }
@@ -80,12 +86,24 @@ pub(super) fn highlight(job: &mut LayoutJob, ranges: &[Range<usize>], active: us
                 if start < hit.start {
                     hit.start.min(end)
                 } else {
-                    piece.format.background = match (n == active, dark) {
-                        (true, true) => Color32::from_rgb(175, 79, 13),
-                        (false, true) => Color32::from_rgb(90, 76, 23),
-                        (true, false) => Color32::from_rgb(255, 167, 83),
-                        _ => Color32::from_rgb(255, 234, 150),
-                    };
+                    let f = &mut piece.format;
+                    if palette.id == "classic" {
+                        f.background = match (n == active, dark) {
+                            (true, true) => Color32::from_rgb(175, 79, 13),
+                            (false, true) => Color32::from_rgb(90, 76, 23),
+                            (true, false) => Color32::from_rgb(255, 167, 83),
+                            _ => Color32::from_rgb(255, 234, 150),
+                        };
+                    } else if f.color != Color32::TRANSPARENT {
+                        let p = palette.colors;
+                        (f.color, f.background) = if n == active {
+                            (p.paper, p.accent)
+                        } else {
+                            (p.ink, p.selected)
+                        };
+                        f.underline.color = f.color;
+                        f.strikethrough.color = f.color;
+                    }
                     hit.end.min(end)
                 }
             } else {
@@ -181,7 +199,14 @@ pub(super) fn layout(
             .filter(|m| !rich || styles[m.range()].iter().all(|f| f & MARK == 0))
             .map(|m| m.range())
             .collect();
-        highlight(&mut job, &hits, current, ui.visuals().dark_mode);
+        let dark = ui.visuals().dark_mode;
+        highlight(
+            &mut job,
+            &hits,
+            current,
+            dark,
+            active_palette(ui.ctx(), dark),
+        );
     }
     if text.is_empty() {
         job.append(

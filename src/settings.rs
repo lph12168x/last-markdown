@@ -25,13 +25,26 @@ pub struct Settings {
     pub active: String,
     pub source_lines: HashMap<String, usize>,
     pub positions: HashMap<String, [f32; 3]>,
+    // Manual preference also serves as the fallback when a desktop has no theme.
     pub dark: bool,
+    pub manual_theme: bool,
+    #[serde(deserialize_with = "palette_id")]
+    pub light_palette: String,
+    #[serde(deserialize_with = "palette_id")]
+    pub dark_palette: String,
     pub size: [f32; 2],
     pub left: f32,
     pub right: f32,
     pub font: f32,
     #[serde(skip)]
     pub unresolved_ssh_roots: usize,
+}
+// An invalid theme preference must not discard the rest of the workspace.
+fn palette_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(id) => id,
+        _ => String::new(),
+    })
 }
 fn dir() -> PathBuf {
     dirs::config_dir()

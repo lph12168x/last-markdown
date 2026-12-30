@@ -50,6 +50,13 @@ fn tab_origin(tab: &Tab, tabs: &[Tab]) -> String {
     format!("{} · {tail}", owner.as_deref().unwrap_or("本机"))
 }
 
+// UI-owned request state. Multiple opens of the same path share the read,
+// keeping the latest anchor and any explicit request to keep the tab.
+pub(crate) struct PendingOpen {
+    keep: bool,
+    anchor: Option<String>,
+}
+
 pub struct App {
     pub ctx: Context,
     pub cfg: Settings,
@@ -62,7 +69,7 @@ pub struct App {
     pub right: bool,
     pub focus_mode: bool,
     pub busy: usize,
-    pub loading: HashSet<String>,
+    pub(crate) loading: HashMap<String, PendingOpen>,
     pub(crate) unrestored: HashSet<String>,
     wanted_intent: u64,
     pub(crate) navigation_epoch: u64,
@@ -92,7 +99,7 @@ impl App {
             cfg.wheel_speed = 3.;
         }
         cfg.wheel_speed = cfg.wheel_speed.clamp(1., 6.);
-        ctx.set_theme(if cfg.dark { Theme::Dark } else { Theme::Light });
+        apply_theme(&ctx, &cfg);
         let mut a = Self {
             ctx,
             cfg,
@@ -105,7 +112,7 @@ impl App {
             right: true,
             focus_mode: false,
             busy: 0,
-            loading: HashSet::new(),
+            loading: HashMap::new(),
             unrestored: HashSet::new(),
             wanted_intent: 0,
             navigation_epoch: 0,
@@ -132,9 +139,7 @@ impl App {
                 a.cfg.unresolved_ssh_roots
             );
         }
-        for f in files {
-            a.open(f)
-        }
+        a.open_files(files);
         a
     }
     pub fn job<T: Send + 'static>(
@@ -203,7 +208,20 @@ impl App {
     pub fn open(&mut self, file: File) {
         self.open_link(file, None)
     }
+    fn open_files(&mut self, files: Vec<File>) {
+        let keep = files.len() > 1;
+        for file in files {
+            self.open_document(file, None, keep);
+        }
+    }
+    // File tree double-click, creation and session restore request a persistent tab.
+    pub(crate) fn open_pinned(&mut self, file: File) {
+        self.open_document(file, None, true)
+    }
     fn open_link(&mut self, file: File, anchor: Option<String>) {
+        self.open_document(file, anchor, false)
+    }
+    fn open_document(&mut self, file: File, anchor: Option<String>, keep: bool) {
         let file = file.normalized();
         if self.panels.locked(&file) {
             self.status = "文件操作进行中，请稍后再打开".into();
@@ -216,15 +234,22 @@ impl App {
         let id = file.id();
         self.request_document(&id);
         if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+            if keep {
+                self.tabs[i].preview_tab = false;
+            }
             self.activate(i);
             if let Some(a) = anchor {
                 self.tabs[i].jump_anchor(&a);
             }
             return;
         }
-        if !self.loading.insert(id.clone()) {
+        if let Some(pending) = self.loading.get_mut(&id) {
+            pending.keep |= keep;
+            pending.anchor = anchor;
             return;
         }
+        self.loading
+            .insert(id.clone(), PendingOpen { keep, anchor });
         self.status.clear();
         let owner = file.server.as_ref().map(|s| s.id()).unwrap_or_default();
         let version = self.auth_version(&owner);
@@ -234,7 +259,14 @@ impl App {
                 if a.auth_version(&owner) != version {
                     return;
                 }
-                a.loading.remove(&id);
+                let Some(request) = a.loading.remove(&id) else {
+                    return;
+                };
+                let focus = a.wanted == id && a.panels.ws.intent == a.wanted_intent;
+                // A late preview must not steal focus or evict a newer document.
+                if !request.keep && !focus {
+                    return;
+                }
                 match r {
                     Ok(mut tab) => {
                         let restored = a.unrestored.remove(&id);
@@ -253,9 +285,10 @@ impl App {
                             .copied()
                             .unwrap_or_default()
                             .min(tab.doc.lines.len().saturating_sub(1));
-                        if let Some(anchor) = anchor {
+                        if let Some(anchor) = request.anchor {
                             tab.jump_anchor(&anchor);
                         }
+                        tab.preview_tab = !request.keep && !restored;
                         let index = a.insert_document(tab, restored);
                         if a.wanted == id || a.tabs.len() == 1 {
                             let wanted = a.wanted.clone();
@@ -286,6 +319,23 @@ impl App {
     // Opening a session is parallel. Insert a late result before the next
     // already loaded member of that session, preserving the active tab.
     fn insert_document(&mut self, tab: Tab, restored: bool) -> usize {
+        if tab.preview_tab {
+            if let Some(i) = self.tabs.iter().position(|t| t.preview_tab) {
+                let previous = &mut self.tabs[i];
+                // The user may have typed, saved or pinned during a slow SSH read.
+                previous.preview_tab = false;
+                if !previous.dirty() && !previous.saving && !self.panels.locked(&previous.file) {
+                    self.cfg
+                        .source_lines
+                        .insert(previous.id.clone(), previous.source_line);
+                    self.cfg
+                        .positions
+                        .insert(previous.id.clone(), previous.offsets);
+                    self.tabs[i] = tab;
+                    return i;
+                }
+            }
+        }
         let mut index = self.tabs.len();
         if restored {
             if let Some(rank) = self.cfg.session.iter().position(|f| f.id() == tab.id) {
@@ -311,7 +361,7 @@ impl App {
             if !self.tabs.iter().any(|t| t.id == f.id()) {
                 self.unrestored.insert(f.id());
             }
-            self.open(f)
+            self.open_pinned(f)
         }
         if !self.cfg.active.is_empty() {
             self.wanted = self.cfg.active.clone();
@@ -424,6 +474,9 @@ impl App {
         }
         if t.saving || t.readonly {
             return;
+        }
+        if t.dirty() {
+            t.preview_tab = false;
         }
         t.flush();
         let new: Arc<str> = Arc::from(t.source.as_str());
@@ -600,19 +653,24 @@ impl App {
                 self.root(File::local(p.to_string_lossy()))
             }
         } else if let Some(files) = dialog.pick_files() {
-            for p in files {
-                self.open(File::local(p.to_string_lossy()))
-            }
+            self.open_files(
+                files
+                    .into_iter()
+                    .map(|p| File::local(p.to_string_lossy()))
+                    .collect(),
+            );
         }
     }
     fn shortcuts(&mut self, ctx: &Context) {
-        for p in ctx
-            .input(|i| i.raw.dropped_files.clone())
-            .into_iter()
-            .filter_map(|d| d.path)
-        {
-            self.open(File::local(p.to_string_lossy()))
-        }
+        let dropped = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|d| d.path.as_ref())
+                .map(|p| File::local(p.to_string_lossy()))
+                .collect()
+        });
+        self.open_files(dropped);
         let pressed = |m, k| ctx.input_mut(|i| i.consume_key(m, k));
         let cmd = Modifiers::COMMAND;
         let shift = cmd | Modifiers::SHIFT;
@@ -855,10 +913,14 @@ impl App {
                 }
                 if tool(
                     ui,
-                    if self.cfg.dark { Icon::Sun } else { Icon::Moon },
+                    if ui.visuals().dark_mode {
+                        Icon::Sun
+                    } else {
+                        Icon::Moon
+                    },
                     "",
                     false,
-                    if self.cfg.dark {
+                    if ui.visuals().dark_mode {
                         "切换到浅色"
                     } else {
                         "切换到深色"
@@ -866,12 +928,11 @@ impl App {
                 )
                 .clicked()
                 {
-                    self.cfg.dark = !self.cfg.dark;
-                    self.ctx.set_theme(if self.cfg.dark {
-                        Theme::Dark
-                    } else {
-                        Theme::Light
-                    });
+                    self.cfg.manual_theme = true;
+                    self.cfg.dark = !ui.visuals().dark_mode;
+                    apply_theme(&self.ctx, &self.cfg);
+                    self.ctx
+                        .request_discard("redraw the header and document in the same theme");
                 }
                 if !self.tabs.is_empty() || self.has_workspace() {
                     divider(ui);
@@ -1117,12 +1178,15 @@ impl App {
                                 FontId::proportional(13.5)
                             };
                             let duplicate = counts[t.file.name()] > 1;
+                            let pinned = !t.preview_tab && (!t.readonly || t.image);
+                            let pin_width = if pinned { 18. } else { 0. };
                             let width = (ui
                                 .painter()
                                 .layout_no_wrap(name.to_string(), font.clone(), p.ink)
                                 .size()
                                 .x
-                                + 78.)
+                                + 78.
+                                + pin_width)
                                 .clamp(
                                     if duplicate { 248. } else { 126. },
                                     (w - 56.).clamp(248., 300.),
@@ -1138,7 +1202,14 @@ impl App {
                                     ui.id().with(("tab", &t.id)),
                                     Sense::click(),
                                 )
-                                .on_hover_text(&t.id)
+                                .on_hover_ui(|ui| {
+                                    ui.label(&t.id);
+                                    if t.preview_tab {
+                                        ui.weak("临时标签 · 双击固定，打开其他文件时会被替换");
+                                    } else if pinned {
+                                        ui.weak("已固定 · 打开其他文件时保留");
+                                    }
+                                })
                                 .on_hover_cursor(CursorIcon::PointingHand);
                             let x = ui
                                 .interact(
@@ -1174,9 +1245,18 @@ impl App {
                                 if active { p.accent } else { p.muted },
                                 file_icon(name),
                             );
+                            if pinned {
+                                glyph(
+                                    ui.painter(),
+                                    close_rect.left_center() - vec2(10., 0.),
+                                    14.,
+                                    if active { p.accent } else { p.muted },
+                                    Icon::Pin,
+                                );
+                            }
                             let mut text = tab
                                 .with_min_x(tab.left() + 37.)
-                                .with_max_x(close_rect.left() - 3.);
+                                .with_max_x(close_rect.left() - 3. - pin_width);
                             if duplicate {
                                 let label = tab_origin(t, &self.tabs);
                                 fit(
@@ -1193,7 +1273,14 @@ impl App {
                                 text.set_bottom(tab.center().y + 4.);
                             }
                             let name = short_name(ui, name, &font, text.width());
-                            fit(ui, text, &name, font, if active { p.ink } else { p.text });
+                            fit_label(
+                                ui,
+                                text,
+                                &name,
+                                font,
+                                if active { p.ink } else { p.text },
+                                t.preview_tab,
+                            );
                             if x.hovered() {
                                 ui.painter().rect_filled(close_rect, 5., p.hover);
                             }
@@ -1204,7 +1291,7 @@ impl App {
                                 glyph(ui.painter(), close_rect.center(), 15., p.muted, Icon::Close)
                             }
                             if r.clicked() {
-                                select = Some(i)
+                                select = Some((i, file_double_click(&r, &t.id)))
                             }
                             if r.middle_clicked() || x.clicked() {
                                 close = Some(i)
@@ -1221,8 +1308,15 @@ impl App {
                 self.pick(false)
             }
         });
-        if let Some(i) = select {
-            self.activate(i)
+        if let Some((i, pin)) = select {
+            if pin {
+                self.tabs[i].preview_tab = false;
+                ui.ctx().request_repaint();
+            }
+            // Pinning the current tab is not a request to cancel a pending open.
+            if i != self.active || !self.loading.contains_key(&self.wanted) {
+                self.activate(i)
+            }
         }
         if let Some(i) = close {
             self.close(i, false);
@@ -1465,7 +1559,12 @@ impl App {
             rule(ui, r);
         }
         ui.spacing_mut().item_spacing.y = 5.;
-        if let Some((file, anchor)) = t.body(ui, &mut self.media, self.cfg.font) {
+        let link = t.body(ui, &mut self.media, self.cfg.font);
+        if t.preview_tab && t.dirty() {
+            t.preview_tab = false;
+            ui.ctx().request_repaint();
+        }
+        if let Some((file, anchor)) = link {
             self.open_link(file, anchor)
         }
         if save {
@@ -1494,6 +1593,8 @@ fn scale_wheel(raw: &mut RawInput, factor: f32) {
 }
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &Context, raw: &mut RawInput) {
+        #[cfg(target_os = "linux")]
+        crate::system_theme::fill(_ctx, raw);
         if let Some(p) = &self.probe {
             p.inject(raw, self.tabs.get(self.active))
         }
@@ -1529,7 +1630,7 @@ impl eframe::App for App {
         if let Some(p) = &mut self.probe {
             p.before(ctx, self.tabs.get_mut(self.active), self.busy, &self.status)
         }
-        let p = Colors::new(ctx.style().visuals.dark_mode);
+        let p = active_palette(ctx, ctx.style().visuals.dark_mode).colors;
         let panel = |fill| Frame::NONE.fill(fill);
         TopBottomPanel::top("header")
             .frame(panel(p.paper))
@@ -1695,11 +1796,17 @@ impl eframe::App for App {
 #[path = "../tests/unit/app_regression.rs"]
 mod app_regression;
 #[cfg(test)]
+#[path = "../tests/unit/preview_tabs.rs"]
+mod preview_tabs;
+#[cfg(test)]
 #[path = "../tests/unit/app_refresh.rs"]
 mod refresh_tests;
 #[cfg(test)]
 #[path = "../tests/support/app.rs"]
 mod test_support;
+#[cfg(test)]
+#[path = "../tests/unit/themes.rs"]
+mod theme_tests;
 #[cfg(test)]
 #[path = "../tests/unit/app_workspace.rs"]
 mod workspace_tests;

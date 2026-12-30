@@ -9,6 +9,8 @@ mod panels;
 #[path = "../tests/support/probe.rs"]
 mod probe;
 mod syntax;
+#[cfg(target_os = "linux")]
+mod system_theme;
 mod view;
 mod welcome;
 
@@ -107,11 +109,8 @@ fn main() -> eframe::Result {
     } else {
         Default::default()
     };
-    if bench.as_ref().is_some_and(|b| b.contains("dark")) {
-        cfg.dark = true;
-    }
-    if bench.as_ref().is_some_and(|b| b.contains("wheel-1x")) {
-        cfg.wheel_speed = 1.;
+    if let Some(report) = &bench {
+        probe::configure(report, &mut cfg);
     }
     let size = if bench.as_ref().is_some_and(|s| s.contains("narrow")) {
         [850., 590.]
@@ -136,6 +135,10 @@ fn main() -> eframe::Result {
         opts,
         Box::new(move |cc| {
             fonts(&cc.egui_ctx);
+            #[cfg(target_os = "linux")]
+            if bench.is_none() {
+                system_theme::listen(cc.egui_ctx.clone());
+            }
             Ok(Box::new(app::App::new(
                 cc.egui_ctx.clone(),
                 cfg,
