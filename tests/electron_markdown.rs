@@ -275,6 +275,38 @@ fn prose_links_keep_url_bytes_boundaries_and_explicit_markdown_destinations() {
 }
 
 #[test]
+fn bare_links_keep_their_host_when_the_rest_contains_a_url_or_email() {
+    for (label, target) in [
+        (
+            "example.org?next=https://other.org",
+            "http://example.org?next=https://other.org",
+        ),
+        (
+            "www.example.org/web/https://other.org/a",
+            "http://www.example.org/web/https://other.org/a",
+        ),
+        (
+            "example.org?to=me@example.net",
+            "http://example.org?to=me@example.net",
+        ),
+        ("example.org#@user", "http://example.org#@user"),
+        (
+            "HTTPS://example.org?to=me@example.net",
+            "https://example.org?to=me@example.net",
+        ),
+        ("me+tag@example.org", "mailto:me+tag@example.org"),
+    ] {
+        let d = Document::parse(&format!("参见 {label}。"));
+        let b = &d.blocks[0];
+        let mut links = b.runs.iter().filter(|r| r.link.is_some());
+        let run = links.next().expect("expected a link");
+        assert_eq!(&b.text[run.range.clone()], label);
+        assert_eq!(run.link.as_deref(), Some(target), "{label}");
+        assert!(links.next().is_none());
+    }
+}
+
+#[test]
 fn preview_typography_never_changes_code_or_explicit_links() {
     let source = "\"hello\" -- don't... (C) (r) (TM) +- --- 'test'\n\n~~~txt\n... (c) https://example.com\n~~~\n\n<code>literal...</code>\n\n[raw...](https://example.com/a--b)";
     let d = Document::parse(source);

@@ -105,7 +105,13 @@ impl Block {
                     if url.is_empty() {
                         continue;
                     }
-                    let (prefix, body) = if let Some((scheme, rest)) = url.split_once("://") {
+                    // A bare URL can itself contain a URL or an email in its path,
+                    // query or fragment. Only the leading component identifies it.
+                    let (prefix, body) = if let Some((scheme, rest)) =
+                        url.split_once("://").filter(|(scheme, _)| {
+                            scheme.eq_ignore_ascii_case("https")
+                                || scheme.eq_ignore_ascii_case("http")
+                        }) {
                         if rest.is_empty() {
                             continue;
                         }
@@ -117,7 +123,11 @@ impl Block {
                             },
                             rest,
                         )
-                    } else if url.split('/').next().is_some_and(|part| part.contains('@')) {
+                    } else if url
+                        .split(['/', '?', '#', ':'])
+                        .next()
+                        .is_some_and(|part| part.contains('@'))
+                    {
                         ("mailto:", url)
                     } else {
                         ("http://", url)
