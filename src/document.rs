@@ -414,13 +414,33 @@ impl Document {
             Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
         let (markdown, markers) = containers(s, options);
         let parser = Parser::new_ext(&markdown, options);
-        for (ev, r) in pulldown_cmark::TextMergeWithOffset::new(parser.into_offset_iter()) {
+        let mut events = pulldown_cmark::TextMergeWithOffset::new(parser.into_offset_iter());
+        while let Some((ev, r)) = events.next() {
             let line = d.lines.partition_point(|x| *x <= r.start).saturating_sub(1);
             if b.text.is_empty() && !in_code {
                 b.line = line;
             }
             match ev {
                 Event::Start(t) => match t {
+                    Tag::HtmlBlock => {
+                        // Individual Html events may contain just one line. Only
+                        // render an SVG that occupies the entire block.
+                        let svg = s[r].trim();
+                        if svg.strip_prefix("<svg").is_some_and(|rest| {
+                            (rest.starts_with('>') || rest.starts_with(char::is_whitespace))
+                                && rest.ends_with("</svg>")
+                        }) {
+                            use base64::{engine::general_purpose::STANDARD, Engine};
+                            push(&mut d.blocks, &mut b);
+                            b.line = line;
+                            // Base64 keeps literal percent escapes and UTF-8 intact.
+                            let mut url = String::from("data:image/svg+xml;base64,");
+                            STANDARD.encode_string(svg, &mut url);
+                            b.kind = Kind::Picture(url);
+                            push(&mut d.blocks, &mut b);
+                            events.find(|(e, _)| matches!(e, Event::End(TagEnd::HtmlBlock)));
+                        }
+                    }
                     Tag::Heading { level, .. } => {
                         push(&mut d.blocks, &mut b);
                         b.line = line;

@@ -469,6 +469,7 @@ impl Tab {
 
     pub fn outline(&mut self, ui: &mut Ui) {
         let p = colors(ui);
+        let mut locate = false;
         let previous = self.highlighted;
         let active = self.doc.active_section(self.current);
         self.highlighted = active.map(|i| self.doc.toc[i].block);
@@ -478,6 +479,7 @@ impl Tab {
             section(ui, Icon::Tree, "文档目录", self.doc.toc.len());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Icon::Locate, "", false, "定位当前章节").clicked() {
+                    locate = true;
                     self.outline_query.clear();
                     self.filter_outline();
                 }
@@ -550,16 +552,20 @@ impl Tab {
                     ui.label(RichText::new("没有匹配的章节").size(13.).color(p.muted));
                     return;
                 }
-                let mut area = ScrollArea::vertical()
-                    .id_salt(("outline", &self.id))
-                    .auto_shrink([false, false]);
                 let mut target = if enter && filtering {
                     self.outline_hits.first().map(|&i| self.doc.toc[i].block)
                 } else {
                     None
                 };
                 let height = 29.;
-                ui.spacing_mut().item_spacing.y = 2.;
+                let spacing = 2.;
+                ui.spacing_mut().item_spacing.y = spacing;
+                let stride = height + spacing;
+                let viewport = ui.available_height();
+                // Match show_rows: the final row has no trailing gap. egui clamps
+                // after painting, so an excessive offset would flash for one frame.
+                let max_y = (count as f32 * stride - spacing - viewport).max(0.);
+                let mut y = self.outline_y.clamp(0., max_y);
                 let refresh = std::mem::take(&mut self.refresh_outline);
                 if refresh || previous != self.highlighted {
                     // Returning to the preface clears the highlight without
@@ -573,11 +579,16 @@ impl Tab {
                         active
                     };
                     if let Some(row) = row {
-                        let offset =
-                            ((height + 2.) * row as f32 - ui.available_height() * 0.37).max(0.);
-                        area = area.vertical_scroll_offset(offset);
+                        let top = stride * row as f32;
+                        if locate || top < y || top + height > y + viewport {
+                            y = (top - viewport * 0.37).clamp(0., max_y);
+                        }
                     }
                 }
+                let area = ScrollArea::vertical()
+                    .id_salt(("outline", &self.id))
+                    .auto_shrink([false, false])
+                    .vertical_scroll_offset(y);
                 let list = area.show_rows(ui, height, count, |ui, rows| {
                     for visual in rows {
                         let i = if filtering {

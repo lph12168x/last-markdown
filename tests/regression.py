@@ -83,7 +83,7 @@ def main():
             return sum(int(s) for s in re.findall(r"test result: ok\. (\d+) passed",output))
         def suite(name,command):
             count=run(command)
-            offline_minimum = 150 if sys.platform.startswith("linux") else 148
+            offline_minimum = 159 if sys.platform.startswith("linux") else 157
             minimum={"offline":offline_minimum, "SSH":4, "SFTP":1, "desktop":6, "PCIe":1}[name]
             if count < minimum:
                 raise SystemExit(f"Incomplete {name} suite: ran {count}, expected at least {minimum}")

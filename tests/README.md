@@ -43,8 +43,8 @@ python tests/regression.py --desktop --keep --ssh $env:LAST_MD_TEST_SSH --scratc
 
 | 范围 | 当前用例 | 覆盖与判据 |
 | --- | ---: | --- |
-| tests/unit/document.rs、backend.rs、sftp.rs、settings.rs | Windows 23，Linux 24 | 目录、锚点、源行、布局、并发写入、SSH 参数、SFTP 解析与凭据排除。Linux 另测 OpenSSH 子系统 |
-| tests/unit/ 下的应用单元及跨模块测试 | Windows 97，Linux 98 | 自动明暗模式、Linux 桌面门户、临时标签复用与双击固定、明暗配色记忆、切色时的编辑缓存和阅读位置、目录页滚动、编码锚点点击、清空筛选、表格字形、字形预加载上限、原生输入、连续跨行编辑、工具栏、中文跳转、重复查找、会话、保存失败、历史、工作区、窄窗口、多仓库及 Git 差异 |
+| tests/unit/document.rs、backend.rs、sftp.rs、settings.rs | Windows 25，Linux 26 | 独立 SVG 块、目录、锚点、源行、布局、并发写入、SSH 参数、SFTP 解析与凭据排除。Linux 另测 OpenSSH 子系统 |
+| tests/unit/ 下的应用单元及跨模块测试 | Windows 104，Linux 105 | SVG 图片尺寸和像素、目录跨章跟随和逐帧位置检查、自动明暗模式、Linux 桌面门户、临时标签复用与双击固定、明暗配色记忆、切色时的编辑缓存和阅读位置、目录页滚动、编码锚点点击、清空筛选、表格字形、字形预加载上限、原生输入、连续跨行编辑、工具栏、中文跳转、重复查找、会话、保存失败、历史、工作区、窄窗口、多仓库及 Git 差异 |
 | tests/electron_markdown.rs | 13 | 继承旧版 7 组断言，增加双编号图注、提示容器、链接、智能标点及内联 HTML |
 | tests/workflows.rs | 15 | 真实临时文件、UTF-8、冲突、旧版三种配置目录、端口与根歧义、edit 键迁移、暂存及工作区 |
 | tests/desktop.rs 的 desktop_ 用例 | 6 | 原生窗口系统主题、单文件与多文件标签、滚轮、八套配色的正文和侧栏像素、设置、富文本、深色 SSH 窗口、535 章生成手册和跨模式切换 |
@@ -52,7 +52,7 @@ python tests/regression.py --desktop --keep --ssh $env:LAST_MD_TEST_SSH --scratc
 | tests/sftp_workflows.rs | 1 | 仅 SFTP 的远端临时文件、特殊路径、内容比较、重命名及清理 |
 | tests/desktop.rs 的 pcie_reference_manual_over_ssh | 1 | 三轮性能、正文目录页与右栏独立滚动、窄屏定位、SSH 目录选择器及目录摘要 |
 
-Windows 离线 148 项，开启桌面、真实 SSH 与 SFTP 及 PCIe 手册后共 160 项。Linux 离线 150 项，加入桌面后共 156 项。各平台独立计数。Linux 的本机 SFTP 往返测试依赖 `/usr/lib/openssh/sftp-server`。缺少该文件时用例会提前返回，Cargo 仍计为通过。SSH 测试要求临时目录可写、系统 OpenSSH 与对端 Git 可用，SFTP 保存需要服务端提供 posix-rename@openssh.com。CI 仅执行通用测试及 Ubuntu 桌面回归。
+Windows 离线 157 项，开启桌面、真实 SSH 与 SFTP 及 PCIe 手册后共 169 项。Linux 离线 159 项，加入桌面后共 165 项。各平台独立计数。Linux 的本机 SFTP 往返测试依赖 `/usr/lib/openssh/sftp-server`。缺少该文件时用例会提前返回，Cargo 仍计为通过。SSH 测试要求临时目录可写、系统 OpenSSH 与对端 Git 可用，SFTP 保存需要服务端提供 posix-rename@openssh.com。CI 仅执行通用测试及 Ubuntu 桌面回归。
 
 ### 快速定位
 

@@ -153,3 +153,42 @@ fn empty_document_and_trailing_newline_keep_editable_line_offsets() {
         assert_eq!(d.section_at(0), 0);
     }
 }
+
+#[test]
+fn standalone_svg_keeps_source_bytes_and_line_positions() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" viewBox=\"0 0 120 40\">\r\n  <title>A%20B</title>\r\n  <text x=\"5\" y=\"20\">中文 &amp; %23</text>\r\n</svg>";
+    let source = format!("前文\r\n\r\n{svg}\r\n\r\n# 1. 后文\r\n\r\n{svg}\r\n\r\n正文");
+    let d = Document::parse(&source);
+    assert_eq!(d.blocks.len(), 5);
+    for (idx, line) in [(1, 2), (3, 9)] {
+        let block = &d.blocks[idx];
+        let encoded = block
+            .image()
+            .unwrap()
+            .strip_prefix("data:image/svg+xml;base64,")
+            .unwrap();
+        assert_eq!(STANDARD.decode(encoded).unwrap(), svg.as_bytes());
+        assert_eq!(block.line, line);
+        assert_eq!(d.at_line(line + 2), idx);
+        assert!(block.runs.is_empty());
+    }
+    assert_eq!(d.toc.len(), 1);
+    assert_eq!(d.toc[0].block, 2);
+    assert_eq!(d.blocks[4].text, "正文");
+}
+
+#[test]
+fn svg_examples_and_unclosed_blocks_do_not_consume_the_next_paragraph() {
+    for sample in [
+        "~~~svg\n<svg>\n<path/>\n</svg>\n~~~",
+        "示例 \x60<svg>...</svg>\x60",
+        "<svg>\n<path/>",
+        "<svg-icon>\n</svg-icon>",
+    ] {
+        let d = Document::parse(&format!("{sample}\n\n# 1. Next\n\nAfter"));
+        assert!(d.blocks.iter().all(|b| b.image().is_none()), "{sample}");
+        assert_eq!(d.toc.len(), 1);
+        assert_eq!(d.blocks.last().unwrap().text, "After");
+    }
+}

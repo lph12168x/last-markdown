@@ -669,3 +669,227 @@ fn changing_palette_refreshes_editor_colors_without_resetting_edits_or_scroll() 
         assert!(e.value.ends_with("unsaved") && t.dirty());
     }
 }
+
+// Inspect what egui actually painted. ScrollArea corrects its stored offset
+// after painting, so the final offset alone cannot catch a one-frame bounce.
+fn outline_frame(ctx: &Context, tab: &mut Tab, height: f32) -> Vec<(usize, i32)> {
+    let out = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920., height))),
+            ..Default::default()
+        },
+        |ctx| {
+            SidePanel::right("outline").show(ctx, |ui| tab.outline(ui));
+        },
+    );
+    out.shapes
+        .iter()
+        .filter_map(|s| {
+            let Shape::Text(t) = &s.shape else {
+                return None;
+            };
+            let n = t.galley.text().strip_prefix("Row")?.parse().ok()?;
+            let center = t.pos + t.galley.size() * 0.5;
+            s.clip_rect
+                .contains(center)
+                .then_some((n, center.y.round() as i32))
+        })
+        .collect()
+}
+
+fn outline_document(count: usize) -> (Context, Tab) {
+    let ctx = Context::default();
+    let mut t = Tab::new(
+        File::local("manual.md"),
+        (1..=count)
+            .map(|n| format!("# {n}. Row{n}\n\nText\n\n"))
+            .collect(),
+    );
+    assert_eq!(t.doc.toc.len(), count);
+    for _ in 0..2 {
+        outline_frame(&ctx, &mut t, 480.);
+    }
+    (ctx, t)
+}
+
+#[test]
+fn outline_keeps_visible_rows_stationary_when_chapters_change() {
+    let (ctx, mut t) = outline_document(80);
+    let initial = outline_frame(&ctx, &mut t, 480.);
+    assert!(initial.len() >= 10);
+    for idx in [7, 8, 7, 1, 9] {
+        t.current = t.doc.toc[idx].block;
+        let painted = outline_frame(&ctx, &mut t, 480.);
+        assert_eq!(t.highlighted, Some(t.current));
+        assert_eq!(painted, initial, "chapter {}", idx + 1);
+    }
+}
+
+#[test]
+fn outline_short_list_never_moves_even_for_the_last_chapter() {
+    let (ctx, mut t) = outline_document(8);
+    let initial = outline_frame(&ctx, &mut t, 480.);
+    assert_eq!(initial.len(), 8);
+    t.current = t.doc.toc[7].block;
+    let first = outline_frame(&ctx, &mut t, 480.);
+    let next = outline_frame(&ctx, &mut t, 480.);
+    assert_eq!(first, next);
+    assert_eq!(first, initial);
+}
+
+#[test]
+fn outline_last_chapter_has_no_overshoot_on_first_paint_or_resize() {
+    for scale in [1., 1.25, 1.5] {
+        let (ctx, mut t) = outline_document(80);
+        ctx.set_pixels_per_point(scale);
+        outline_frame(&ctx, &mut t, 480.);
+        t.jump(t.doc.toc[79].block);
+        for height in [480., 720.] {
+            let first = outline_frame(&ctx, &mut t, height);
+            let next = outline_frame(&ctx, &mut t, height);
+            assert_eq!(first, next);
+            let &(last, y) = first.last().unwrap();
+            assert_eq!(last, 80);
+            assert!(height - (y as f32) < 50., "last row at {y}");
+        }
+    }
+}
+
+#[test]
+fn outline_reveals_offscreen_chapters_and_stays_put_in_both_directions() {
+    let (ctx, mut t) = outline_document(535);
+    for idx in [39, 116, 52, 319, 180] {
+        t.current = t.doc.toc[idx].block;
+        let first = outline_frame(&ctx, &mut t, 480.);
+        let at = first
+            .iter()
+            .position(|&(num, _)| num == idx + 1)
+            .expect("active title visible");
+        let fraction = at as f32 / first.len() as f32;
+        assert!((0.25..0.5).contains(&fraction), "active row at {fraction}");
+        for nearby in [idx + 1, idx, idx - 1] {
+            t.current = t.doc.toc[nearby].block;
+            assert_eq!(outline_frame(&ctx, &mut t, 480.), first);
+            assert_eq!(t.highlighted, Some(t.current));
+        }
+    }
+}
+
+#[test]
+fn outline_wheel_reading_and_clicks_keep_visible_titles_in_place() {
+    let (ctx, mut t) = outline_document(80);
+    let mut media = Media::default();
+    let mut render = |t: &mut Tab, events| {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920., 480.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                SidePanel::right("outline").show(ctx, |ui| t.outline(ui));
+                CentralPanel::default().show(ctx, |ui| {
+                    t.body(ui, &mut media, 16.);
+                });
+            },
+        )
+    };
+    // The right panel is painted before body() advances the visible block.
+    render(&mut t, vec![]);
+    let mut seen = std::collections::HashSet::new();
+    for i in 0..46 {
+        let pointer = t.viewport.center();
+        let events = if i < 6 {
+            vec![
+                Event::PointerMoved(pointer),
+                Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: vec2(0., -93.),
+                    modifiers: Modifiers::NONE,
+                },
+            ]
+        } else {
+            vec![]
+        };
+        render(&mut t, events);
+        seen.insert(t.highlighted);
+        assert_eq!(t.outline_y, 0., "avoidable move at frame {i}");
+    }
+    assert!(seen.len() >= 3);
+    let out = render(&mut t, vec![]);
+    let pos = out
+        .shapes
+        .iter()
+        .find_map(|s| {
+            let Shape::Text(text) = &s.shape else {
+                return None;
+            };
+            (text.galley.text() == "Row10").then(|| text.pos + text.galley.size() * 0.5)
+        })
+        .unwrap();
+    let click = |pos| {
+        [true, false].map(|pressed| {
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]
+        })
+    };
+    for events in click(pos) {
+        render(&mut t, events);
+    }
+    render(&mut t, vec![]);
+    assert_eq!(t.highlighted, Some(t.doc.toc[9].block));
+    assert_eq!(t.outline_y, 0.);
+
+    // Scrolling just the sidebar must not change the document or snap back.
+    let chapter = t.current;
+    render(
+        &mut t,
+        vec![
+            Event::PointerMoved(pos),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0., -630.),
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..45 {
+        render(&mut t, vec![]);
+    }
+    assert_eq!(t.current, chapter);
+    assert!(t.outline_y > 400.);
+    // Explicitly locate the current chapter using the top-right control.
+    for events in click(pos2(885., 24.)) {
+        render(&mut t, events);
+    }
+    render(&mut t, vec![]);
+    assert_eq!(t.current, chapter);
+    assert!(
+        (100.0..180.0).contains(&t.outline_y),
+        "locate offset {}",
+        t.outline_y
+    );
+}
+
+#[test]
+fn outline_filter_shrinking_to_a_short_list_never_flashes() {
+    let (ctx, mut t) = outline_document(80);
+    t.jump(t.doc.toc[79].block);
+    outline_frame(&ctx, &mut t, 480.);
+    assert!(t.outline_y > 0.);
+    // Lowercase query distinguishes the search field from the painted title.
+    t.outline_query = "row80".into();
+    t.filter_outline();
+    let first = outline_frame(&ctx, &mut t, 480.);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].0, 80);
+    assert_eq!(first, outline_frame(&ctx, &mut t, 480.));
+    assert_eq!(t.outline_y, 0.);
+}
